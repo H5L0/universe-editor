@@ -6,6 +6,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { EditorInput, localize, URI } from '@universe-editor/platform'
+import type { ShowCommitChangesPayload } from '@universe-editor/extensions-common'
 import { ChangesReviewFocusRegistry } from './ChangesReviewFocusRegistry.js'
 
 export type ChangesReviewTarget =
@@ -16,6 +17,7 @@ export type ChangesReviewTarget =
       readonly rootUri: string | undefined
       readonly groupId: string
     }
+  | { readonly kind: 'commit'; readonly payload: ShowCommitChangesPayload }
 
 interface ISerializedChangesReview {
   readonly schema: 1
@@ -24,6 +26,9 @@ interface ISerializedChangesReview {
 
 function targetKey(target: ChangesReviewTarget): string {
   if (target.kind === 'session') return `session:${encodeURIComponent(target.sessionId)}`
+  if (target.kind === 'commit') {
+    return `commit:${encodeURIComponent(target.payload.providerId)}:${encodeURIComponent(target.payload.commitRef)}`
+  }
   return `scm:${encodeURIComponent(target.providerId)}:${encodeURIComponent(target.rootUri ?? '')}:${encodeURIComponent(target.groupId)}`
 }
 
@@ -54,9 +59,13 @@ export class ChangesReviewEditorInput extends EditorInput {
   }
 
   override getName(): string {
-    return this._target.kind === 'session'
-      ? localize('changesReview.title.session', 'Session Changes')
-      : localize('changesReview.title.scm', 'Changes')
+    if (this._target.kind === 'session') {
+      return localize('changesReview.title.session', 'Session Changes')
+    }
+    if (this._target.kind === 'commit') {
+      return localize('changesReview.title.commit', 'Commit Changes')
+    }
+    return localize('changesReview.title.scm', 'Changes')
   }
 
   override focus(groupId?: number): boolean {
@@ -85,6 +94,20 @@ export class ChangesReviewEditorInput extends EditorInput {
         rootUri,
         groupId: target.groupId,
       })
+    }
+    if (target.kind === 'commit') {
+      const payload = target.payload
+      if (
+        payload === undefined ||
+        payload === null ||
+        typeof payload.providerId !== 'string' ||
+        typeof payload.commitRef !== 'string' ||
+        typeof payload.openExternalCommand !== 'string' ||
+        !Array.isArray(payload.files)
+      ) {
+        return null
+      }
+      return new ChangesReviewEditorInput({ kind: 'commit', payload })
     }
     return null
   }

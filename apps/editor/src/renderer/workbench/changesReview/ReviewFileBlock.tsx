@@ -4,7 +4,7 @@
  *  diff body with unchanged regions folded into expandable gaps.
  *--------------------------------------------------------------------------------------------*/
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, FileDiff } from 'lucide-react'
 import { localize } from '@universe-editor/platform'
 import { cx } from '@universe-editor/workbench-ui'
@@ -164,19 +164,23 @@ function lineHtml(line: ReviewLine, highlights: LineHighlights | null): string |
 
 interface ReviewFileBlockProps {
   readonly file: ReviewFile
+  readonly collapsed: boolean
+  readonly onToggleCollapsed: () => void
   readonly expandedAll: boolean
-  readonly resetToken: number
+  readonly expandedGapIds: ReadonlySet<string>
+  readonly onToggleGap: (gapId: string) => void
   readonly onOpenDiff: (file: ReviewFile) => void
 }
 
 export function ReviewFileBlock({
   file,
+  collapsed,
+  onToggleCollapsed,
   expandedAll,
-  resetToken,
+  expandedGapIds,
+  onToggleGap,
   onOpenDiff,
 }: ReviewFileBlockProps) {
-  const [collapsed, setCollapsed] = useState(false)
-  const [expandedGaps, setExpandedGaps] = useState<ReadonlySet<string>>(() => new Set())
   const [nearViewport, setNearViewport] = useState(false)
   const blockRef = useRef<HTMLElement>(null)
 
@@ -210,19 +214,6 @@ export function ReviewFileBlock({
 
   const highlights = useLineHighlights(file, nearViewport)
 
-  useEffect(() => {
-    setExpandedGaps(new Set())
-  }, [resetToken, file.revision])
-
-  const toggleGap = useCallback((id: string) => {
-    setExpandedGaps((previous) => {
-      const next = new Set(previous)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }, [])
-
   const stats = file.diff?.stats
   const message = stateMessage(file)
   const unchanged = file.diff?.unchanged === true
@@ -251,14 +242,14 @@ export function ReviewFileBlock({
           <SegmentRows
             key={segment.kind === 'gap' ? segment.id : `lines-${index}`}
             segment={segment}
-            expanded={expandedAll || (segment.kind === 'gap' && expandedGaps.has(segment.id))}
-            onExpandGap={toggleGap}
+            expanded={expandedAll || (segment.kind === 'gap' && expandedGapIds.has(segment.id))}
+            onExpandGap={onToggleGap}
             highlights={highlights}
           />
         ))}
       </div>
     )
-  }, [message, file.diff, unchanged, expandedAll, expandedGaps, toggleGap, highlights])
+  }, [message, file.diff, unchanged, expandedAll, expandedGapIds, onToggleGap, highlights])
 
   return (
     <section className={styles['fileBlock']} data-testid="changes-review-file" ref={blockRef}>
@@ -272,7 +263,7 @@ export function ReviewFileBlock({
               ? localize('changesReview.expandFile', 'Expand file')
               : localize('changesReview.collapseFile', 'Collapse file')
           }
-          onClick={() => setCollapsed((value) => !value)}
+          onClick={onToggleCollapsed}
         >
           {collapsed ? (
             <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />

@@ -5,7 +5,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { URI } from '@universe-editor/platform'
-import type { ISourceControlResourceStateDto } from '@universe-editor/extensions-common'
+import type {
+  CommitChangesFileEntry,
+  ISourceControlResourceStateDto,
+  ShowCommitChangesPayload,
+} from '@universe-editor/extensions-common'
 import type { SessionFileChange } from '../../services/acp/session/sessionChangeTracker.js'
 import type { DiffLineKind } from '../agents/lineDiff.js'
 
@@ -58,6 +62,11 @@ export type ReviewDiffTarget =
       readonly resource: ISourceControlResourceStateDto
       readonly providerId: string
       readonly groupId: string
+    }
+  | {
+      readonly kind: 'commit'
+      readonly entry: CommitChangesFileEntry
+      readonly payload: ShowCommitChangesPayload
     }
 
 export interface ReviewFile {

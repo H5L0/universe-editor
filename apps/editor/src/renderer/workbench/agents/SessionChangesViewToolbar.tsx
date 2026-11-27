@@ -9,7 +9,7 @@
  *  session's changes.
  *--------------------------------------------------------------------------------------------*/
 
-import { FileStack, FolderTree, List } from 'lucide-react'
+import { FileDiff, FolderTree, List } from 'lucide-react'
 import {
   IEditorService,
   localize,
@@ -61,7 +61,7 @@ export function SessionChangesViewToolbar() {
         disabled={sessionId === undefined}
         onClick={openReview}
       >
-        <FileStack size={14} strokeWidth={1.75} aria-hidden="true" />
+        <FileDiff size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <button
         type="button"

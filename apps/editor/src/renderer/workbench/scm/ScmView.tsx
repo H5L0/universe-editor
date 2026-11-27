@@ -58,7 +58,7 @@ import {
   type ITreeFocusSource,
   type ITreeRowRenderContext,
 } from '@universe-editor/workbench-ui'
-import { ChevronDown, ChevronRight, FileStack } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileDiff } from 'lucide-react'
 import { FileIcon } from '../files/fileIconTheme.js'
 import { resolveIcon } from '../icons/icon-map.js'
 import { readDroppedResources } from '../../services/dnd/resourceDropTransfer.js'
@@ -854,7 +854,7 @@ const ScmGroupRow = memo(function ScmGroupRow({
               )
             }}
           >
-            <FileStack size={16} strokeWidth={1.6} aria-hidden="true" />
+            <FileDiff size={16} strokeWidth={1.6} aria-hidden="true" />
           </button>
         )}
         {groupActions.map((a) => (

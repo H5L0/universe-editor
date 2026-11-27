@@ -21,6 +21,7 @@ import {
 import {
   dirtyDiffCommandId,
   type ISourceControlResourceStateDto,
+  type ShowCommitChangesPayload,
 } from '@universe-editor/extensions-common'
 import { useObservable, useService } from '../useService.js'
 import { useRemoteAuthority } from '../useRemoteAuthority.js'
@@ -32,15 +33,18 @@ import {
 import { ISessionChangeTrackerService } from '../../services/acp/session/sessionChangeTracker.js'
 import { probeIsBinary } from '../../services/files/binaryDetection.js'
 import { ScmHeadContentCache } from '../../services/scm/scmHeadContentCache.js'
+import { createConcurrencyLimiter } from '../../services/scm/concurrencyLimiter.js'
 import type { ChangesReviewTarget } from '../../services/editor/ChangesReviewEditorInput.js'
 import {
   buildReviewDiff,
+  diffByteSize,
   diffFingerprint,
   estimateLineCount,
   MAX_DIFF_BYTES,
 } from './reviewDiff.js'
 import { toSessionReviewFile } from './sessionReviewSource.js'
 import { isNewFileStatus, isReviewableResource, reviewStatusOf } from './scmReviewSource.js'
+import { commitFileContentCommand, type CommitFileDiffContent } from './commitReviewSource.js'
 import type { ReviewBadge, ReviewDiff, ReviewFile, ReviewStatus } from './reviewTypes.js'
 
 export interface ChangesReviewState {
@@ -289,6 +293,121 @@ export function useScmReviewFiles(
     uriIdentity,
     refreshToken,
   ])
+
+  const files = useReviewDiffs(state.files)
+  return {
+    files,
+    refreshing: state.refreshing,
+    unavailable: state.unavailable,
+    error: state.error,
+    refresh,
+  }
+}
+
+export function useCommitReviewFiles(payload: ShowCommitChangesPayload): ChangesReviewState {
+  const commands = useService(ICommandService)
+  const uriIdentity = useService(IUriIdentityService)
+  const authority = useRemoteAuthority()
+
+  const [state, setState] = useState<{
+    readonly files: readonly ReviewFile[]
+    readonly refreshing: boolean
+    readonly unavailable: boolean
+    readonly error: string | null
+  }>({ files: [], refreshing: false, unavailable: false, error: null })
+  const [refreshToken, setRefreshToken] = useState(0)
+  const refresh = useCallback(() => setRefreshToken((token) => token + 1), [])
+
+  const generationRef = useRef(0)
+
+  useEffect(() => {
+    const generation = ++generationRef.current
+    let cancelled = false
+    setState((previous) => ({ ...previous, refreshing: true }))
+
+    const command = commitFileContentCommand(payload.providerId)
+    const run = createConcurrencyLimiter(4)
+
+    const hydrate = async (): Promise<void> => {
+      const entries = payload.files
+        .map((entry) => ({
+          entry,
+          key: uriIdentity.getPathComparisonKey(entry.resourcePath ?? entry.path),
+          status: reviewStatusOf(entry.status.charAt(0)),
+        }))
+        .sort((a, b) => a.entry.path.localeCompare(b.entry.path))
+
+      const files = await Promise.all(
+        entries.map(({ entry, key, status }) =>
+          run(async (): Promise<ReviewFile> => {
+            const displayPath = entry.path
+            const base: ReviewFile = {
+              key,
+              path: entry.resourcePath ?? entry.path,
+              displayPath,
+              dir: dirnameOf(displayPath),
+              uri: fsPathToWorkspaceUri(entry.resourcePath ?? entry.path, authority),
+              status,
+              badges: [],
+              state: 'loading',
+              detail: undefined,
+              baseline: '',
+              current: '',
+              diff: undefined,
+              refreshing: false,
+              revision: 0,
+              target: { kind: 'commit', entry, payload },
+            }
+            try {
+              const content = await commands.executeCommand<CommitFileDiffContent | undefined>(
+                command,
+                entry.args,
+              )
+              if (!content) {
+                return { ...base, badges: ['baseline-unavailable'], state: 'unavailable' }
+              }
+              if (content.original.includes('\0') || content.modified.includes('\0')) {
+                return { ...base, state: 'binary' }
+              }
+              if (diffByteSize(content.original, content.modified) > MAX_DIFF_BYTES) {
+                return { ...base, state: 'too-large' }
+              }
+              return {
+                ...base,
+                state: 'ready',
+                baseline: content.original,
+                current: content.modified,
+              }
+            } catch (error) {
+              return {
+                ...base,
+                state: 'error',
+                detail: error instanceof Error ? error.message : String(error),
+              }
+            }
+          }),
+        ),
+      )
+      if (cancelled || generation !== generationRef.current) return
+      setState({ files, refreshing: false, unavailable: false, error: null })
+    }
+
+    const timer = setTimeout(() => {
+      hydrate().catch((error: unknown) => {
+        if (cancelled || generation !== generationRef.current) return
+        setState((previous) => ({
+          ...previous,
+          refreshing: false,
+          error: error instanceof Error ? error.message : String(error),
+        }))
+      })
+    }, 0)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [payload, commands, uriIdentity, authority, refreshToken])
 
   const files = useReviewDiffs(state.files)
   return {

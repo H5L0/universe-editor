@@ -3,7 +3,13 @@
  *  aggregate +/- and the expand/collapse + refresh actions.
  *--------------------------------------------------------------------------------------------*/
 
-import { ChevronsUpDown, RefreshCw } from 'lucide-react'
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FoldVertical,
+  RefreshCw,
+  UnfoldVertical,
+} from 'lucide-react'
 import { localize } from '@universe-editor/platform'
 import { Spinner, cx } from '@universe-editor/workbench-ui'
 import type { ReviewStats } from './reviewTypes.js'
@@ -17,6 +23,8 @@ interface ChangesReviewHeaderProps {
   readonly pendingCount: number
   readonly expandAll: boolean
   readonly onToggleExpandAll: () => void
+  readonly filesCollapsed: boolean
+  readonly onToggleFilesCollapsed: () => void
   readonly refreshing: boolean
   readonly onRefresh: (() => void) | undefined
   readonly message: string | null
@@ -30,6 +38,8 @@ export function ChangesReviewHeader({
   pendingCount,
   expandAll,
   onToggleExpandAll,
+  filesCollapsed,
+  onToggleFilesCollapsed,
   refreshing,
   onRefresh,
   message,
@@ -67,7 +77,31 @@ export function ChangesReviewHeader({
         )}
         <button
           type="button"
+          className={styles.headerButton}
+          data-testid="changes-review-toggle-files"
+          data-tooltip={
+            filesCollapsed
+              ? localize('changesReview.expandAllFiles', 'Expand all files')
+              : localize('changesReview.collapseAllFiles', 'Collapse all files')
+          }
+          aria-label={
+            filesCollapsed
+              ? localize('changesReview.expandAllFiles', 'Expand all files')
+              : localize('changesReview.collapseAllFiles', 'Collapse all files')
+          }
+          aria-pressed={filesCollapsed}
+          onClick={onToggleFilesCollapsed}
+        >
+          {filesCollapsed ? (
+            <ChevronsUpDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <ChevronsDownUp size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </button>
+        <button
+          type="button"
           className={cx(styles.headerButton, expandAll && styles.headerButtonActive)}
+          data-testid="changes-review-expand-all"
           data-tooltip={
             expandAll
               ? localize('changesReview.collapseAll', 'Collapse unchanged regions')
@@ -81,7 +115,11 @@ export function ChangesReviewHeader({
           aria-pressed={expandAll}
           onClick={onToggleExpandAll}
         >
-          <ChevronsUpDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          {expandAll ? (
+            <FoldVertical size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <UnfoldVertical size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
         </button>
       </div>
       {message !== null && (
