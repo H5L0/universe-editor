@@ -61,7 +61,7 @@ export function SessionChangesViewToolbar() {
         disabled={sessionId === undefined}
         onClick={openReview}
       >
-        <FileDiff size={14} strokeWidth={1.75} aria-hidden="true" />
+        <FileDiff size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -75,9 +75,9 @@ export function SessionChangesViewToolbar() {
         onClick={() => sessionChangesViewState.setViewMode(isTree ? 'list' : 'tree')}
       >
         {isTree ? (
-          <List size={14} strokeWidth={1.75} aria-hidden="true" />
+          <List size={16} strokeWidth={1.75} aria-hidden="true" />
         ) : (
-          <FolderTree size={14} strokeWidth={1.75} aria-hidden="true" />
+          <FolderTree size={16} strokeWidth={1.75} aria-hidden="true" />
         )}
       </button>
       <ChangesTreeCollapseExpandButtons
