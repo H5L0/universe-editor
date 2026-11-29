@@ -127,6 +127,13 @@ interface WindowEntry {
   rendererReady: boolean
   /** In-flight readiness probe, shared by the wiring and command paths. */
   readyProbe: Promise<boolean> | undefined
+  /**
+   * The event wiring was torn down while subscribers stayed. A slow ping looks
+   * the same as a reload, but a live renderer keeps advancing its published
+   * baselines, so whatever it emitted in the gap must be re-pulled.
+   */
+  needsResync: boolean
+  reprobeTimer: ReturnType<typeof setTimeout> | undefined
 }
 
 /** Main-owned attention fact, resolved from a bridge event and the inbox cache. */
@@ -158,6 +165,10 @@ interface HubConnectionState {
   /** Bound on the first successful hello. */
   deviceId: string | undefined
   inbox: boolean
+  /** Per connection: the phone requires inbox frames to be numbered +1. */
+  inboxSeq: number
+  /** Only the latest of overlapping inbox snapshots may be sent. */
+  inboxSnapshotGen: number
   inboxSnapshotPending: boolean
   bufferedInbox: Array<{
     readonly upserts: readonly MobileSessionSummary[]
@@ -289,6 +300,8 @@ const NEW_SESSION_OPTIONS_TIMEOUT_MS = 20_000
 /** A ping sent before the renderer's listener exists never settles; cap each try. */
 const BRIDGE_PING_TIMEOUT_MS = 500
 const BRIDGE_PING_INTERVAL_MS = 100
+/** Background retry for a window whose wiring was lost and every waiter gave up. */
+const BRIDGE_REPROBE_DELAY_MS = 2_000
 /** Inbox snapshot: bound each window's readiness wait and list call. */
 const INBOX_WINDOW_READY_TIMEOUT_MS = 5_000
 const INBOX_LIST_TIMEOUT_MS = 5_000
@@ -567,7 +580,6 @@ export class MobileGatewayHub {
   private readonly _draftQueues = new Map<string, Promise<void>>()
   /** Bumped when a prompt clears the draft; older in-flight updates are dropped. */
   private readonly _draftEpochs = new Map<string, number>()
-  private _inboxSeq = 0
   private _streaming = false
   private _attention = false
 
@@ -592,6 +604,8 @@ export class MobileGatewayHub {
       attention: false,
       rendererReady: false,
       readyProbe: undefined,
+      needsResync: false,
+      reprobeTimer: undefined,
     }
     this._windows.set(windowId, entry)
     this._syncWindow(entry)
@@ -751,6 +765,8 @@ export class MobileGatewayHub {
       connection,
       deviceId: undefined,
       inbox: false,
+      inboxSeq: 0,
+      inboxSnapshotGen: 0,
       inboxSnapshotPending: false,
       bufferedInbox: [],
       sessions: new Map(),
@@ -1896,7 +1912,10 @@ export class MobileGatewayHub {
    * the first success. Used by both the command path and the background sync.
    */
   private async _ensureWindowReady(entry: WindowEntry, deadline: number): Promise<boolean> {
-    if (!(await this._waitForBridgeReady(entry, deadline))) return false
+    if (!(await this._waitForBridgeReady(entry, deadline))) {
+      this._scheduleReprobe(entry)
+      return false
+    }
     if (this._windows.get(entry.windowId) !== entry) return false
     if (!entry.rendererReady) {
       entry.rendererReady = true
@@ -1912,11 +1931,29 @@ export class MobileGatewayHub {
    * is not asked to stop because it may already be gone.
    */
   private _markRendererLost(entry: WindowEntry): void {
+    if (entry.subscription !== undefined) {
+      entry.needsResync = true
+      this._logger.info(`mobile bridge wiring lost (window=${entry.windowId}), will resync`)
+    }
     entry.rendererReady = false
     entry.subscription?.dispose()
     entry.subscription = undefined
     entry.streaming = false
     entry.attention = false
+  }
+
+  /**
+   * A caller that gave up must not leave a subscribed window unwired until the
+   * next command happens to probe it; keep retrying at a slow pace instead.
+   */
+  private _scheduleReprobe(entry: WindowEntry): void {
+    if (entry.reprobeTimer !== undefined || this._windows.get(entry.windowId) !== entry) return
+    entry.reprobeTimer = setTimeout(() => {
+      entry.reprobeTimer = undefined
+      if (this._windows.get(entry.windowId) !== entry || entry.rendererReady) return
+      if (!this._streaming && !this._attention) return
+      this._startReadyProbe(entry)
+    }, BRIDGE_REPROBE_DELAY_MS)
   }
 
   private _startReadyProbe(entry: WindowEntry): void {
@@ -2747,7 +2784,7 @@ export class MobileGatewayHub {
       }
       this._send(state.connection, {
         type: 'inbox_delta',
-        seq: ++this._inboxSeq,
+        seq: ++state.inboxSeq,
         upserts,
         removes,
       })
@@ -2755,6 +2792,7 @@ export class MobileGatewayHub {
   }
 
   private async _sendInboxSnapshot(state: HubConnectionState): Promise<void> {
+    const gen = ++state.inboxSnapshotGen
     state.inboxSnapshotPending = true
     state.bufferedInbox = []
     const sessions: MobileSessionSummary[] = []
@@ -2786,10 +2824,14 @@ export class MobileGatewayHub {
       )
       for (const list of lists) sessions.push(...list)
     } catch (err) {
+      if (gen !== state.inboxSnapshotGen) return
       this._logger.warn(`mobile inbox snapshot failed: ${String(err)}`)
       state.inboxSnapshotPending = false
       return
     }
+    // A newer snapshot owns the pending flag and the buffered deltas; this
+    // older listing may predate them.
+    if (gen !== state.inboxSnapshotGen) return
     if (!state.inbox) {
       state.inboxSnapshotPending = false
       return
@@ -2800,14 +2842,14 @@ export class MobileGatewayHub {
         summary,
       })
     }
-    this._send(state.connection, { type: 'inbox_snapshot', seq: ++this._inboxSeq, sessions })
+    this._send(state.connection, { type: 'inbox_snapshot', seq: ++state.inboxSeq, sessions })
     state.inboxSnapshotPending = false
     const buffered = state.bufferedInbox
     state.bufferedInbox = []
     for (const delta of buffered) {
       this._send(state.connection, {
         type: 'inbox_delta',
-        seq: ++this._inboxSeq,
+        seq: ++state.inboxSeq,
         upserts: delta.upserts,
         removes: delta.removes,
       })
@@ -2965,9 +3007,15 @@ export class MobileGatewayHub {
     if (active) {
       // Subscribe only when first needed, not at registerWindow: main registers
       // the window before the renderer has registered its IPC channel.
-      entry.subscription ??= entry.bridge.onDidChange((event) =>
-        this._handleBridgeEvent(entry.windowId, event),
-      )
+      if (entry.subscription === undefined) {
+        entry.subscription = entry.bridge.onDidChange((event) =>
+          this._handleBridgeEvent(entry.windowId, event),
+        )
+        if (entry.needsResync) {
+          entry.needsResync = false
+          this._resyncWindow(entry)
+        }
+      }
     } else if (entry.subscription !== undefined) {
       entry.subscription.dispose()
       entry.subscription = undefined
@@ -2990,7 +3038,40 @@ export class MobileGatewayHub {
     }
   }
 
+  /** Re-pull everything the window may have emitted while it was unwired. */
+  private _resyncWindow(entry: WindowEntry): void {
+    this._logger.info(`mobile bridge rewired (window=${entry.windowId}), resyncing subscribers`)
+    for (const state of this._connections) {
+      if (state.inbox) void this._sendInboxSnapshot(state)
+      for (const subscription of state.sessions.values()) {
+        // An in-flight subscribe fetches its snapshot after this rewire anyway.
+        if (
+          subscription.windowId !== entry.windowId ||
+          subscription.cancelled ||
+          subscription.snapshotPending
+        ) {
+          continue
+        }
+        subscription.desynced = true
+        this._send(
+          state.connection,
+          {
+            type: 'resync_required',
+            scope: 'session',
+            reason: 'bridge_rewired',
+            ref: subscription.ref,
+          },
+          subscription.localId,
+        )
+      }
+    }
+  }
+
   private _disposeWindowWatch(entry: WindowEntry): void {
+    if (entry.reprobeTimer !== undefined) {
+      clearTimeout(entry.reprobeTimer)
+      entry.reprobeTimer = undefined
+    }
     entry.subscription?.dispose()
     entry.subscription = undefined
     if (entry.streaming) {

@@ -495,10 +495,156 @@ describe('MobileGatewayHub', () => {
       payload: {},
     })
     await vi.waitFor(() => expect(bridge.startStreaming).toHaveBeenCalledTimes(2))
+    // Whatever the old wiring missed is re-pulled before deltas resume.
+    await vi.waitFor(() => expect(framesOf(connection, 'inbox_snapshot')).toHaveLength(1))
     connection.frames.length = 0
 
     bridge.emit({ kind: 'inbox', upserts: [summary('s1', { title: 'After reload' })], removes: [] })
     expect(framesOf(connection, 'inbox_delta')).toHaveLength(1)
+  })
+
+  // A slow ping (busy renderer) disposes the event wiring while the renderer keeps
+  // streaming; its startStreaming is a no-op, so deltas emitted in the gap are gone.
+  it('re-sends the inbox snapshot after the event wiring was rebuilt', async () => {
+    const hub = new MobileGatewayHub(NULL_LOGGER)
+    const bridge = new FakeBridge()
+    bridge.sessions = [summary('s1', { status: 'running', bucket: 'in_progress' })]
+    hub.registerWindow(1, bridge)
+    const connection = makeConnection()
+    hub.addConnection(connection)
+    hub.subscribeInbox(connection)
+    await vi.waitFor(() => expect(framesOf(connection, 'inbox_snapshot')).toHaveLength(1))
+    connection.frames.length = 0
+
+    bridge.ping.mockRejectedValueOnce(new Error('timeout'))
+    // The turn finished while the hub was unsubscribed: no event reaches it.
+    bridge.sessions = [summary('s1', { status: 'idle', bucket: 'completed' })]
+    await hub.handleCommand(connection, {
+      type: 'command',
+      requestId: 'wake',
+      kind: 'listAgents',
+      payload: {},
+    })
+
+    await vi.waitFor(() => expect(framesOf(connection, 'inbox_snapshot')).toHaveLength(1))
+    expect(framesOf(connection, 'inbox_snapshot')[0]?.sessions[0]?.status).toBe('idle')
+  })
+
+  it('asks session subscribers in the rewired window to resync', async () => {
+    const hub = new MobileGatewayHub(NULL_LOGGER)
+    const bridge = new FakeBridge()
+    bridge.sessions = [summary('s1')]
+    bridge.snapshots.set('s1', snapshot('s1'))
+    hub.registerWindow(1, bridge)
+    const connection = makeConnection()
+    hub.addConnection(connection)
+    const ref = { windowId: 1, localId: 's1' }
+    await hub.subscribeSession(connection, ref)
+    connection.frames.length = 0
+
+    bridge.ping.mockRejectedValueOnce(new Error('timeout'))
+    await hub.handleCommand(connection, {
+      type: 'command',
+      requestId: 'wake',
+      kind: 'listAgents',
+      payload: {},
+    })
+
+    expect(framesOf(connection, 'resync_required')).toStrictEqual([
+      { type: 'resync_required', scope: 'session', reason: 'bridge_rewired', ref },
+    ])
+    // The baseline is broken until the phone resubscribes.
+    bridge.emit({ kind: 'session_delta', localId: 's1', events: [{ type: 'usage_changed' }] })
+    expect(framesOf(connection, 'session_delta')).toHaveLength(0)
+
+    await hub.subscribeSession(connection, ref)
+    bridge.emit({ kind: 'session_delta', localId: 's1', events: [{ type: 'usage_changed' }] })
+    expect(framesOf(connection, 'session_delta')).toHaveLength(1)
+  })
+
+  it('keeps probing a window whose wiring was lost after the caller gave up', async () => {
+    vi.useFakeTimers()
+    try {
+      const hub = new MobileGatewayHub(NULL_LOGGER)
+      const bridge = new FakeBridge()
+      hub.registerWindow(1, bridge)
+      const connection = makeConnection()
+      hub.addConnection(connection)
+      hub.subscribeInbox(connection)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(bridge.startStreaming).toHaveBeenCalledTimes(1)
+
+      bridge.ping.mockRejectedValue(new Error('timeout'))
+      const command = hub.handleCommand(connection, {
+        type: 'command',
+        requestId: 'wake',
+        kind: 'listAgents',
+        payload: {},
+      })
+      await vi.advanceTimersByTimeAsync(NEW_SESSION_TIMEOUT_MS + 1_000)
+      await command
+
+      bridge.ping.mockResolvedValue('pong')
+      await vi.advanceTimersByTimeAsync(NEW_SESSION_TIMEOUT_MS + 5_000)
+      expect(bridge.startStreaming).toHaveBeenCalledTimes(2)
+      connection.frames.length = 0
+      bridge.emit({ kind: 'inbox', upserts: [summary('s1')], removes: [] })
+      expect(framesOf(connection, 'inbox_delta')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('numbers inbox frames per connection', async () => {
+    const hub = new MobileGatewayHub(NULL_LOGGER)
+    const bridge = new FakeBridge()
+    hub.registerWindow(1, bridge)
+    const first = makeConnection()
+    const second = makeConnection()
+    hub.addConnection(first)
+    hub.addConnection(second)
+    hub.subscribeInbox(first)
+    hub.subscribeInbox(second)
+    await vi.waitFor(() => {
+      expect(framesOf(first, 'inbox_snapshot')).toHaveLength(1)
+      expect(framesOf(second, 'inbox_snapshot')).toHaveLength(1)
+    })
+
+    bridge.emit({ kind: 'inbox', upserts: [summary('s1')], removes: [] })
+    for (const connection of [first, second]) {
+      const snapshotSeq = framesOf(connection, 'inbox_snapshot')[0]?.seq ?? 0
+      expect(framesOf(connection, 'inbox_delta').map((frame) => frame.seq)).toStrictEqual([
+        snapshotSeq + 1,
+      ])
+    }
+  })
+
+  it('drops an inbox snapshot superseded by a newer resubscribe', async () => {
+    const hub = new MobileGatewayHub(NULL_LOGGER)
+    const bridge = new FakeBridge()
+    hub.registerWindow(1, bridge)
+    const connection = makeConnection()
+    hub.addConnection(connection)
+    let releaseStale: () => void = () => {}
+    bridge.listSessions
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseStale = () => resolve([summary('s1', { status: 'running' })])
+          }),
+      )
+      .mockImplementationOnce(async () => [summary('s1', { status: 'idle' })])
+
+    hub.subscribeInbox(connection)
+    await vi.waitFor(() => expect(bridge.listSessions).toHaveBeenCalledTimes(1))
+    hub.subscribeInbox(connection)
+    await vi.waitFor(() => expect(framesOf(connection, 'inbox_snapshot')).toHaveLength(1))
+    releaseStale()
+    await tick()
+
+    const snapshots = framesOf(connection, 'inbox_snapshot')
+    expect(snapshots).toHaveLength(1)
+    expect(snapshots[0]?.sessions[0]?.status).toBe('idle')
   })
 
   it('tells a subscribed phone when the session leaves the inbox', async () => {

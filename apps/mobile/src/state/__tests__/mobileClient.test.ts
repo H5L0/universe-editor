@@ -194,6 +194,25 @@ describe('MobileClient session subscription', () => {
     expect(types.filter((type) => type === 'subscribe_session')).toHaveLength(1)
   })
 
+  it('re-pulls the open session when the PC rewired its window', () => {
+    const { client, sockets } = createHarness()
+    const socket = sockets[0]!
+    socket.serverSend({ type: 'inbox_snapshot', seq: 1, sessions: [sessionSummary('s1')] })
+    client.openSession('1:s1')
+    const before = frameTypes(socket).filter((type) => type === 'subscribe_session').length
+
+    socket.serverSend({
+      type: 'resync_required',
+      scope: 'session',
+      reason: 'bridge_rewired',
+      ref: sessionRef('s1'),
+    })
+
+    expect(frameTypes(socket).filter((type) => type === 'subscribe_session')).toHaveLength(
+      before + 1,
+    )
+  })
+
   it('corrects the PC clock from hello_ok', () => {
     const { client } = createHarness()
     expect(Math.abs(client.serverNow() - 1)).toBeLessThan(1_000)
