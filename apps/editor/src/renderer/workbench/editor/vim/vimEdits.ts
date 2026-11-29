@@ -32,7 +32,7 @@ import {
   type VimOperatorRange,
 } from './vimOperators.js'
 import { setVimRegister, type VimRegisterContent } from './vimRegisters.js'
-import { getVimTextObject, type VimTextObjectRange } from './vimTextObjects.js'
+import { findVimSurroundPair, getVimTextObject, type VimTextObjectRange } from './vimTextObjects.js'
 import type { VimInsertReplay } from './vimSession.js'
 import {
   comparePositions,
@@ -45,6 +45,8 @@ import {
   type VimOperator,
   type VimPosition,
   type VimRange,
+  type VimSurroundDelimiter,
+  type VimSurroundTarget,
   type VimTextModel,
   type VimTextObjectId,
   type VimVisualAction,
@@ -98,6 +100,19 @@ export interface VimEdits {
     register: string | null,
   ): boolean
   runLinewise(operator: VimOperator, count: number, register: string | null): boolean
+  /** `ys{motion|textobject|s}{char}`: wrap the resolved target. False when it does not resolve. */
+  surroundAdd(target: VimSurroundTarget, open: string, close: string, count: number): boolean
+  /** Visual `S{char}` / a direct delimiter key: wrap the selection. Block mode is a no-op. */
+  surroundAddVisual(
+    selection: VimVisualSelection,
+    open: string,
+    close: string,
+    count: number,
+  ): boolean
+  /** `cs{old}{new}`: swap the delimiters around the cursor. False without an enclosing pair. */
+  surroundChange(delimiter: VimSurroundDelimiter, open: string, close: string): boolean
+  /** `ds{char}`: drop the delimiters around the cursor. False without an enclosing pair. */
+  surroundDelete(delimiter: VimSurroundDelimiter): boolean
   enterInsert(placement: VimInsertPlacement): void
   exitInsert(): void
   /** Insert text at the cursor inside the current Insert session (counted inserts, literal `.` replay). */
@@ -420,9 +435,7 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
     return true
   }
 
-  function runLinewise(operator: VimOperator, count: number, register: string | null): boolean {
-    const model = editor.getModel()
-    if (model === null) return false
+  function linewiseRangeAtCursor(model: VimTextModel, count: number): VimOperatorRange {
     const line = getCursor().line
     const rows = Math.max(1, count)
     const first = closedFoldAt?.(line)?.start ?? line
@@ -430,7 +443,150 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
       rows > 1 && createScreenOps !== undefined
         ? createScreenOps(model).advanceRows(first, 1, rows - 1)
         : first + rows - 1
-    return applyOperator(model, operator, linewiseOperatorRange(model, first, last), register)
+    return linewiseOperatorRange(model, first, last)
+  }
+
+  function runLinewise(operator: VimOperator, count: number, register: string | null): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    return applyOperator(model, operator, linewiseRangeAtCursor(model, count), register)
+  }
+
+  /** The range `ys{motion|textobject|s}` wraps: the very range `d` would act on. */
+  function surroundTargetRange(
+    model: VimTextModel,
+    target: VimSurroundTarget,
+    count: number,
+  ): VimOperatorRange | null {
+    switch (target.type) {
+      case 'line':
+        return linewiseRangeAtCursor(model, count)
+      case 'textobject': {
+        const range = getVimTextObject(target.object).resolve({
+          lines: model,
+          cursor: getCursor(),
+          around: target.around,
+          count,
+        })
+        return range === null ? null : textObjectOperatorRange(model, range)
+      }
+      case 'motion': {
+        const from = getCursor()
+        const vertical = resolveVerticalRange(model, from, target.motion, count)
+        if (vertical !== undefined) return vertical
+        const args = target.char === undefined ? {} : { char: target.char }
+        return resolveOperatorRange(
+          model,
+          from,
+          target.motion,
+          count,
+          'd',
+          args,
+          createScreenOps?.(model),
+        )
+      }
+    }
+  }
+
+  /**
+   * Wrap a resolved range. Char-wise targets get the delimiters inline; line-wise
+   * ones get them on their own lines, with the buffer's own EOL so CRLF survives.
+   */
+  function wrapRange(
+    model: VimTextModel,
+    target: VimOperatorRange,
+    open: string,
+    close: string,
+  ): void {
+    if (target.linewise) {
+      const eol = model.getEOL()
+      const endColumn = model.getLineContent(target.endLine).length + 1
+      editor.pushUndoStop()
+      editor.executeEdits('vim', [
+        { range: collapsed({ line: target.startLine, column: 1 }), text: `${open}${eol}` },
+        { range: collapsed({ line: target.endLine, column: endColumn }), text: `${eol}${close}` },
+      ])
+      editor.pushUndoStop()
+      const inner = target.startLine + 1
+      moveCursor({ line: inner, column: firstNonBlankColumn(model.getLineContent(inner)) })
+      return
+    }
+    const text = model.getValueInRange(target.range)
+    replaceRange(target.range, `${open}${text}${close}`)
+    moveCursor({
+      line: target.range.startLineNumber,
+      column: target.range.startColumn + open.length,
+    })
+  }
+
+  function surroundAdd(
+    target: VimSurroundTarget,
+    open: string,
+    close: string,
+    count: number,
+  ): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const range = surroundTargetRange(model, target, count)
+    if (range === null || range.blocks !== undefined) return false
+    wrapRange(model, expandFolds(model, range), open, close)
+    return true
+  }
+
+  function surroundAddVisual(
+    selection: VimVisualSelection,
+    open: string,
+    close: string,
+    count: number,
+  ): boolean {
+    const model = editor.getModel()
+    // Wrapping every row of a block is a different command; leave it out rather than guess.
+    if (model === null || selection.mode === 'visual-block') return false
+    const target = visualOperatorRange(model, selection, {})
+    const times = Math.max(1, count)
+    wrapRange(model, target, open.repeat(times), close.repeat(times))
+    return true
+  }
+
+  /** A single character as a range (Monaco columns are 1-based, end is exclusive). */
+  function charRange(position: VimPosition): VimRange {
+    return {
+      startLineNumber: position.line,
+      startColumn: position.column,
+      endLineNumber: position.line,
+      endColumn: position.column + 1,
+    }
+  }
+
+  function surroundChange(delimiter: VimSurroundDelimiter, open: string, close: string): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const pair = findVimSurroundPair(model, getCursor(), delimiter)
+    if (pair === null) return false
+    // Every delimiter is one UTF-16 unit, so the swap never moves the cursor.
+    editor.pushUndoStop()
+    editor.executeEdits('vim', [
+      { range: charRange(pair.open), text: open },
+      { range: charRange(pair.close), text: close },
+    ])
+    editor.pushUndoStop()
+    return true
+  }
+
+  function surroundDelete(delimiter: VimSurroundDelimiter): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const pair = findVimSurroundPair(model, getCursor(), delimiter)
+    if (pair === null) return false
+    editor.pushUndoStop()
+    editor.executeEdits('vim', [
+      { range: charRange(pair.open), text: '' },
+      { range: charRange(pair.close), text: '' },
+    ])
+    editor.pushUndoStop()
+    // The opening delimiter's slot now holds the first character that was inside.
+    moveCursor(clampNormalPosition(model, pair.open))
+    return true
   }
 
   function enterInsert(placement: VimInsertPlacement): void {
@@ -892,6 +1048,10 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
     runOperator,
     runOperatorTextObject,
     runLinewise,
+    surroundAdd,
+    surroundAddVisual,
+    surroundChange,
+    surroundDelete,
     enterInsert,
     exitInsert,
     typeText,

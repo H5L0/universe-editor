@@ -533,6 +533,13 @@ export const ZH_CN_MESSAGES: MessageMap = {
   'vim.keyHelp.Scroll_the_window_down_by_lines': '向下滚动窗口（按行，光标保持可见）',
   'vim.keyHelp.Scroll_the_window_up_by_lines': '向上滚动窗口（按行，光标保持可见）',
   'vim.keyHelp.Replace_the_character_under_the_cursor': '替换光标处的字符',
+  'vim.keyHelp.Surround_a_motion_or_a_text_object_with_a_delimiter':
+    '用包围符包裹 motion 或文本对象',
+  'vim.keyHelp.Surround_the_current_line': '包裹当前行',
+  'vim.keyHelp.Replace_the_delimiter_around_the_cursor': '替换光标处的包围符',
+  'vim.keyHelp.Delete_the_delimiter_around_the_cursor': '删除光标处的包围符',
+  'vim.keyHelp.Surround_the_selection_with_a_delimiter': '用包围符包裹选区',
+  'vim.whichKey.surroundLine': '包裹当前行',
   'vim.keyHelp.Leave_Insert_mode': '退出插入模式',
   'vim.keyHelp.group.motions': '移动',
   'vim.keyHelp.group.operators': '操作符',

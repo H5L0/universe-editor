@@ -95,6 +95,19 @@ export interface VimMotionArgs {
 /** Canonical id of a text object — the key of its first spelling (`)` and `b` both mean `(`). */
 export type VimTextObjectId = 'w' | 'W' | '"' | "'" | '`' | '(' | '[' | '{' | '<' | 'p' | 't'
 
+/** Canonical surround delimiter: brackets use the opener, quotes use themselves. */
+export type VimSurroundDelimiter = '(' | '[' | '{' | '<' | '"' | "'" | '`'
+
+/** What `ys` wraps: a motion, a text object, or the current line (`yss`). */
+export type VimSurroundTarget =
+  | { readonly type: 'motion'; readonly motion: VimMotion; readonly char?: string }
+  | {
+      readonly type: 'textobject'
+      readonly object: VimTextObjectId
+      readonly around: boolean
+    }
+  | { readonly type: 'line' }
+
 /** Keys that open a multi-key command: `g…`, `z…`, `[…`, `]…`. See `PREFIX_TABLES` in vimKeymap.ts. */
 export type VimPendingKind = 'g' | 'z' | '[' | ']'
 
@@ -109,6 +122,22 @@ export type VimPending =
   | { readonly kind: 'register' }
   /** `i` / `a` after an operator or in Visual mode, waiting for the object key. */
   | { readonly kind: 'textobject'; readonly around: boolean }
+  /** `ys` waiting for a motion, a text object, or a second `s` (the current line). */
+  | { readonly kind: 'surround-target' }
+  /** `ys` + `i`/`a` waiting for the text object key. */
+  | { readonly kind: 'surround-object'; readonly around: boolean }
+  /** `ys` + `f`/`F`/`t`/`T` waiting for the character to look for. */
+  | { readonly kind: 'surround-find'; readonly motion: VimFindMotion }
+  /**
+   * Waiting for a delimiter. `target` is set for a Normal `ys`; `old` is set once
+   * `cs` has its first delimiter. Visual mode has no target: the selection is it.
+   */
+  | {
+      readonly kind: 'surround-delimiter'
+      readonly action: 'add' | 'change' | 'delete'
+      readonly target?: VimSurroundTarget
+      readonly old?: VimSurroundDelimiter
+    }
 
 /** Visual-mode operations; `p` replaces the selection with a register. */
 export type VimVisualAction =
@@ -204,6 +233,30 @@ export type VimCommand =
       readonly around: boolean
       readonly count: number
     }
+  /** `ys{motion|textobject|s}{char}`: wrap the resolved target. */
+  | {
+      readonly type: 'surround-add'
+      readonly target: VimSurroundTarget
+      readonly open: string
+      readonly close: string
+      readonly count: number
+    }
+  /** Visual `S{char}` or a direct delimiter key: wrap the selection. */
+  | {
+      readonly type: 'surround-add-visual'
+      readonly open: string
+      readonly close: string
+      readonly count: number
+    }
+  /** `cs{old}{new}`. */
+  | {
+      readonly type: 'surround-change'
+      readonly old: VimSurroundDelimiter
+      readonly open: string
+      readonly close: string
+    }
+  /** `ds{char}`. */
+  | { readonly type: 'surround-delete'; readonly delimiter: VimSurroundDelimiter }
   /** `dd`/`yy`/`>>`: `count` whole lines starting at the cursor. */
   | { readonly type: 'linewise'; readonly operator: VimOperator; readonly count: number }
   /** `count` repeats the typed text (`3ifoo<Esc>`); absent means once. */

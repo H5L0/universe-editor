@@ -13,12 +13,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { clampNormalPosition } from './vimMotions.js'
+import { isQuoteDelimiter, surroundPairFor } from './vimSurround.js'
 import type { VimVisualSelection } from './vimVisual.js'
 import { charClassAt } from './vimWordMotions.js'
 import {
   comparePositions,
   type VimLineReader,
   type VimPosition,
+  type VimSurroundDelimiter,
   type VimTextObjectId,
 } from './vimTypes.js'
 
@@ -140,6 +142,33 @@ function unescapedQuotePositions(text: string, quote: string): number[] {
   return positions
 }
 
+/** The quote pair around the cursor: 0-based indexes of the opening and closing quote. */
+function findQuotePair(
+  lines: VimLineReader,
+  cursor: VimPosition,
+  quote: string,
+): { readonly open: number; readonly close: number } | null {
+  const text = lines.getLineContent(cursor.line)
+  const quotes = unescapedQuotePositions(text, quote)
+  const at = cursor.column - 1
+  let openIndex: number
+  const onQuote = quotes.indexOf(at)
+  if (onQuote >= 0) {
+    // Quotes pair up from the start of the line, so parity says which end this is.
+    openIndex = onQuote % 2 === 0 ? onQuote : onQuote - 1
+  } else {
+    // Vim (`:h a"`, current_quote): the nearest quote before the cursor opens the string
+    // whatever its parity, so between two strings the text between them is "the string";
+    // with no quote before the cursor, the first quote after it opens one.
+    const before = quotes.findLastIndex((position) => position < at)
+    openIndex = before >= 0 ? before : 0
+  }
+  const open = quotes[openIndex]
+  const close = quotes[openIndex + 1]
+  if (open === undefined || close === undefined) return null
+  return { open, close }
+}
+
 function quoteObject(id: '"' | "'" | '`', name: string): VimTextObjectDef {
   return {
     id,
@@ -147,23 +176,9 @@ function quoteObject(id: '"' | "'" | '`', name: string): VimTextObjectDef {
     description: `${name}-quoted string`,
     resolve({ lines, cursor, around, count }) {
       const text = lines.getLineContent(cursor.line)
-      const quotes = unescapedQuotePositions(text, id)
-      const at = cursor.column - 1
-      let openIndex: number
-      const onQuote = quotes.indexOf(at)
-      if (onQuote >= 0) {
-        // Quotes pair up from the start of the line, so parity says which end this is.
-        openIndex = onQuote % 2 === 0 ? onQuote : onQuote - 1
-      } else {
-        // Vim (`:h a"`, current_quote): the nearest quote before the cursor opens the string
-        // whatever its parity, so between two strings the text between them is "the string";
-        // with no quote before the cursor, the first quote after it opens one.
-        const before = quotes.findLastIndex((position) => position < at)
-        openIndex = before >= 0 ? before : 0
-      }
-      const open = quotes[openIndex]
-      const close = quotes[openIndex + 1]
-      if (open === undefined || close === undefined) return null
+      const pair = findQuotePair(lines, cursor, id)
+      if (pair === null) return null
+      const { open, close } = pair
       // `2i"` takes the quotes along, like Vim (and it is how a repeated `i"` in Visual climbs out).
       if (!around && count < 2) return charRange(cursor.line, open + 2, close + 1)
       let start = open
@@ -255,6 +270,33 @@ function findEnclosingPair(
   if (openPos === null) return null
   const closePos = scanForward(lines, openPos, open, close)
   return closePos === null ? null : { open: openPos, close: closePos }
+}
+
+export interface VimSurroundPositionPair {
+  readonly open: VimPosition
+  readonly close: VimPosition
+}
+
+/**
+ * The two delimiter characters around the cursor, for `ds` / `cs`. Unlike the
+ * `around` text objects this never absorbs neighbouring whitespace, so `ds"` on
+ * `x "ab" y` gives `x ab y`.
+ */
+export function findVimSurroundPair(
+  lines: VimLineReader,
+  cursor: VimPosition,
+  delimiter: VimSurroundDelimiter,
+  count = 1,
+): VimSurroundPositionPair | null {
+  if (isQuoteDelimiter(delimiter)) {
+    const pair = findQuotePair(lines, cursor, delimiter)
+    if (pair === null) return null
+    return {
+      open: { line: cursor.line, column: pair.open + 1 },
+      close: { line: cursor.line, column: pair.close + 1 },
+    }
+  }
+  return findEnclosingPair(lines, cursor, delimiter, surroundPairFor(delimiter).close, count)
 }
 
 function bracketObject(

@@ -419,6 +419,17 @@ describe('read-only buffers', () => {
     expect(h.callbacks.onSubModeChange).toHaveBeenLastCalledWith('normal')
   })
 
+  it('refuses every surround command', () => {
+    const h = createVimHarness(['a "b" c'], { readOnly: true })
+    h.fake.setCursor(1, 4)
+    h.keys('ysiw(')
+    h.keys('cs"\'')
+    h.keys('ds"')
+    h.keys('viwS(')
+    expect(h.fake.lines()).toEqual(['a "b" c'])
+    expect(h.vim.modes.get('editor:test')).toBe('normal')
+  })
+
   it('leaves Insert when the buffer turns read-only underneath it', () => {
     const h = createVimHarness(['abc'])
     h.keys('i')

@@ -149,3 +149,40 @@ describe('computeVimPendingHint', () => {
     expect(computeVimPendingHint(after('<'))?.items[0]?.title).toBe('Outdent (whole line)')
   })
 })
+
+describe('computeVimPendingHint: surround', () => {
+  it('lists the line, the text-object groups and the motions after ys', () => {
+    const hint = computeVimPendingHint(after('ys'))
+    expect(hint?.prefix).toBe('ys')
+    const items = hint?.items ?? []
+    expect(items[0]).toEqual({ key: 's', title: 'Surround the current line', isGroup: false })
+    expect(items.find((item) => item.key === 'i')).toEqual({
+      key: 'i',
+      title: 'Inner text object',
+      isGroup: true,
+    })
+    expect(items.find((item) => item.key === 'w')?.title).toBe('Next word')
+    // `g` is not accepted after `ys`: it only opens double-key motions.
+    expect(items.map((item) => item.key)).not.toContain('g')
+  })
+
+  it('reuses the text-object list after ysi / ysa', () => {
+    expect(computeVimPendingHint(after('ysi'))?.prefix).toBe('ysi')
+    expect(computeVimPendingHint(after('ysi'))?.items).toHaveLength(17)
+    expect(computeVimPendingHint(after('ysa'))?.items.find((item) => item.key === 'w')?.title).toBe(
+      'Around word',
+    )
+  })
+
+  it('shows nothing for the delimiter / character argument', () => {
+    expect(computeVimPendingHint(after('ysf'))).toBeUndefined()
+    expect(computeVimPendingHint(after('ysiw'))).toBeUndefined()
+    expect(computeVimPendingHint(after('cs'))).toBeUndefined()
+    expect(computeVimPendingHint(after('cs"'))).toBeUndefined()
+    expect(computeVimPendingHint(after('ds'))).toBeUndefined()
+  })
+
+  it('keeps the count in the prefix', () => {
+    expect(computeVimPendingHint(after('2ys'))?.prefix).toBe('2ys')
+  })
+})

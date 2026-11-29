@@ -292,3 +292,117 @@ describe('dot repeat', () => {
     expect(h.fake.lines()).toEqual(['b '])
   })
 })
+
+describe('surround (ys / cs / ds)', () => {
+  it('ysiw( wraps the word and rests on the first wrapped character', () => {
+    const h = createVimHarness(['foo bar baz'])
+    h.fake.setCursor(1, 5)
+    h.keys('ysiw(')
+    expect(h.fake.lines()).toEqual(['foo (bar) baz'])
+    expect(h.fake.cursor()).toEqual({ line: 1, column: 6 })
+  })
+
+  it('ys with a motion wraps the motion range', () => {
+    const h = createVimHarness(['hello world'])
+    h.keys('ys$"')
+    expect(h.fake.lines()).toEqual(['"hello world"'])
+    // A vertical motion is linewise, so the delimiters go on their own lines.
+    const j = createVimHarness(['one', 'two', 'three'])
+    j.keys('ysj(')
+    expect(j.fake.lines()).toEqual(['(', 'one', 'two', ')', 'three'])
+  })
+
+  it('yss puts the delimiters on their own lines and a count wraps that many', () => {
+    const h = createVimHarness(['one', 'two'])
+    h.keys('yss{')
+    expect(h.fake.lines()).toEqual(['{', 'one', '}', 'two'])
+    expect(h.fake.cursor()).toEqual({ line: 2, column: 1 })
+    const c = createVimHarness(['one', 'two', 'three'])
+    c.keys('2yss(')
+    expect(c.fake.lines()).toEqual(['(', 'one', 'two', ')', 'three'])
+  })
+
+  it('cs swaps the delimiter and rests where it was', () => {
+    const h = createVimHarness(['say "hi" now'])
+    h.fake.setCursor(1, 6)
+    h.keys('cs"\'')
+    expect(h.fake.lines()).toEqual(["say 'hi' now"])
+    expect(h.fake.cursor()).toEqual({ line: 1, column: 6 })
+    const nested = createVimHarness(['f(a, (b), c)'])
+    nested.fake.setCursor(1, 8)
+    nested.keys('cs([')
+    expect(nested.fake.lines()).toEqual(['f(a, [b], c)'])
+  })
+
+  it('ds drops the delimiters without touching whitespace', () => {
+    const h = createVimHarness(['x "ab" y'])
+    h.fake.setCursor(1, 4)
+    h.keys('ds"')
+    expect(h.fake.lines()).toEqual(['x ab y'])
+    expect(h.fake.cursor()).toEqual({ line: 1, column: 3 })
+    const bracket = createVimHarness(['if (x) {', '  one', '}'])
+    bracket.fake.setCursor(2, 3)
+    bracket.keys('ds{')
+    expect(bracket.fake.lines()).toEqual(['if (x) ', '  one', ''])
+  })
+
+  it('undoes a surround in one step', () => {
+    const h = createVimHarness(['foo bar'])
+    h.keys('ysiw(')
+    expect(h.fake.lines()).toEqual(['(foo) bar'])
+    h.keys('u')
+    expect(h.fake.lines()).toEqual(['foo bar'])
+  })
+
+  it('. repeats the wrap, and a failed command does not replace it', () => {
+    const h = createVimHarness(['foo bar'])
+    h.keys('ysiw(')
+    expect(h.fake.lines()).toEqual(['(foo) bar'])
+    h.fake.setCursor(1, 8)
+    h.keys('.')
+    expect(h.fake.lines()).toEqual(['(foo) (bar)'])
+    const failed = createVimHarness(['foo bar'])
+    failed.keys('ysiw(')
+    failed.fake.setCursor(1, 8)
+    failed.keys('ds"')
+    expect(failed.fake.lines()).toEqual(['(foo) bar'])
+    failed.keys('.')
+    expect(failed.fake.lines()).toEqual(['(foo) (bar)'])
+  })
+
+  it('. repeats cs and ds', () => {
+    const h = createVimHarness(['a "x" b "y"'])
+    h.fake.setCursor(1, 4)
+    h.keys('cs"\'')
+    expect(h.fake.lines()).toEqual(['a \'x\' b "y"'])
+    h.fake.setCursor(1, 10)
+    h.keys('.')
+    expect(h.fake.lines()).toEqual(["a 'x' b 'y'"])
+    const d = createVimHarness(['a "x" y'])
+    d.fake.setCursor(1, 4)
+    d.keys('ds"')
+    expect(d.fake.lines()).toEqual(['a x y'])
+  })
+
+  it('Visual delimiter keys wrap the selection on the spot and leave Visual', () => {
+    const h = createVimHarness(['foo bar'])
+    h.keys('viw(')
+    expect(h.fake.lines()).toEqual(['(foo) bar'])
+    expect(h.vim.modes.get('editor:test')).toBe('normal')
+    const s = createVimHarness(['foo bar'])
+    s.keys("viwS'")
+    expect(s.fake.lines()).toEqual(["'foo' bar"])
+  })
+
+  it('Visual linewise S wraps whole lines', () => {
+    const h = createVimHarness(['one', 'two', 'three'])
+    h.keys('VjS(')
+    expect(h.fake.lines()).toEqual(['(', 'one', 'two', ')', 'three'])
+  })
+
+  it('Visual block is a no-op', () => {
+    const h = createVimHarness(['one', 'two'])
+    h.keys('<C-v>jS(')
+    expect(h.fake.lines()).toEqual(['one', 'two'])
+  })
+})

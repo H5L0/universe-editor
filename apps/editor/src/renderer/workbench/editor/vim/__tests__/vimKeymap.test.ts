@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { VIM_CORE_KEYMAP } from '../../../../services/vim/vimCoreKeymap.js'
 import {
   buildPrefixTables,
+  formatPendingKeys,
   idle,
   isAwaitingCharArg,
   isVimViewportStroke,
@@ -1034,5 +1035,161 @@ describe('reduceVimKey: display-line motions', () => {
 
   it('works in Visual mode', () => {
     expect(run('v', 'g', 'j').command).toEqual({ type: 'motion', motion: 'gj', count: 0 })
+  })
+})
+
+describe('surround', () => {
+  function type(keys: string) {
+    let state = INITIAL_VIM_STATE
+    let result = press(state, '')
+    for (const key of keys) {
+      result = press(state, key)
+      state = result.state
+    }
+    return result
+  }
+
+  it('ys + text object wraps the object', () => {
+    expect(type('ysiw(').command).toEqual({
+      type: 'surround-add',
+      target: { type: 'textobject', object: 'w', around: false },
+      open: '(',
+      close: ')',
+      count: 1,
+    })
+    expect(type('ysa"(').command).toEqual({
+      type: 'surround-add',
+      target: { type: 'textobject', object: '"', around: true },
+      open: '(',
+      close: ')',
+      count: 1,
+    })
+  })
+
+  it('ys + motion wraps the motion range', () => {
+    expect(type('ys$"').command).toEqual({
+      type: 'surround-add',
+      target: { type: 'motion', motion: '$' },
+      open: '"',
+      close: '"',
+      count: 1,
+    })
+    expect(type('ysj(').command).toMatchObject({
+      target: { type: 'motion', motion: 'j' },
+      open: '(',
+      close: ')',
+    })
+  })
+
+  it('ys + f/T waits for the character before the delimiter', () => {
+    const waiting = type('ysf')
+    expect(waiting.command).toBeNull()
+    expect(waiting.state.pending).toEqual({ kind: 'surround-find', motion: 'f' })
+    expect(press(waiting.state, ',').state.pending).toEqual({
+      kind: 'surround-delimiter',
+      action: 'add',
+      target: { type: 'motion', motion: 'f', char: ',' },
+    })
+    expect(type('ysf,(').command).toMatchObject({
+      target: { type: 'motion', motion: 'f', char: ',' },
+      open: '(',
+    })
+  })
+
+  it('yss wraps the current line', () => {
+    expect(type('yss{').command).toEqual({
+      type: 'surround-add',
+      target: { type: 'line' },
+      open: '{',
+      close: '}',
+      count: 1,
+    })
+  })
+
+  it('counts before and after ys multiply, like an operator', () => {
+    expect(type('2ysw(').command).toMatchObject({ count: 2 })
+    expect(type('2ys3w(').command).toMatchObject({ count: 6 })
+    expect(type('3yss(').command).toMatchObject({ count: 3 })
+  })
+
+  it('cs waits for the old then the new delimiter', () => {
+    const first = type('cs"')
+    expect(first.command).toBeNull()
+    expect(first.state.pending).toEqual({ kind: 'surround-delimiter', action: 'change', old: '"' })
+    expect(press(first.state, "'").command).toEqual({
+      type: 'surround-change',
+      old: '"',
+      open: "'",
+      close: "'",
+    })
+  })
+
+  it('ds deletes by the canonical delimiter', () => {
+    expect(type('ds"').command).toEqual({ type: 'surround-delete', delimiter: '"' })
+    expect(type('dsb').command).toEqual({ type: 'surround-delete', delimiter: '(' })
+  })
+
+  it('rejects keys that are not delimiters', () => {
+    expect(type('ysiwx').command).toBeNull()
+    expect(type('ysiwx').unsupported).toBe('x')
+    expect(type('dsx').unsupported).toBe('x')
+  })
+
+  it('cancels every stage on Escape', () => {
+    for (const keys of ['ys', 'ysi', 'ysf', 'ds', 'cs"']) {
+      const escaped = press(type(keys).state, 'Escape')
+      expect(escaped.state, keys).toEqual({ ...INITIAL_VIM_STATE })
+      expect(escaped.command, keys).toBeNull()
+    }
+  })
+
+  it('Visual delimiter keys wrap the selection on the spot', () => {
+    const visual = press(INITIAL_VIM_STATE, 'v').state
+    expect(press(visual, '(').command).toEqual({
+      type: 'surround-add-visual',
+      open: '(',
+      close: ')',
+      count: 1,
+    })
+    expect(press(visual, '`').command).toMatchObject({ open: '`', close: '`' })
+    expect(press(visual, '(').state.mode).toBe('normal')
+  })
+
+  it('Visual S is the fallback for keys other bindings keep', () => {
+    const visual = press(INITIAL_VIM_STATE, 'v').state
+    const waiting = press(visual, 'S')
+    expect(waiting.state.pending).toEqual({ kind: 'surround-delimiter', action: 'add' })
+    expect(press(waiting.state, '[').command).toEqual({
+      type: 'surround-add-visual',
+      open: '[',
+      close: ']',
+      count: 1,
+    })
+    expect(press(waiting.state, 'B').command).toMatchObject({ open: '{', close: '}' })
+  })
+
+  it('leaves Visual keys that already have a meaning alone', () => {
+    const visual = press(INITIAL_VIM_STATE, 'v').state
+    expect(press(visual, 'b').command).toEqual({ type: 'motion', motion: 'b', count: 0 })
+    expect(press(visual, '"').state.pending).toEqual({ kind: 'register' })
+    expect(press(visual, '<').command).toMatchObject({ type: 'visual-action' })
+  })
+
+  it('renders the keys typed so far', () => {
+    expect(formatPendingKeys(type('ys').state)).toBe('ys')
+    expect(formatPendingKeys(type('2ys').state)).toBe('2ys')
+    expect(formatPendingKeys(type('ysi').state)).toBe('ysi')
+    expect(formatPendingKeys(type('ysf').state)).toBe('ysf')
+    expect(formatPendingKeys(type('ysf,').state)).toBe('ysf,')
+    expect(formatPendingKeys(type('cs"').state)).toBe('cs"')
+    expect(formatPendingKeys(type('ds').state)).toBe('ds')
+    expect(formatPendingKeys(press(press(INITIAL_VIM_STATE, 'v').state, 'S').state)).toBe('S')
+  })
+
+  it('asks for the next key as a character argument', () => {
+    for (const keys of ['ys', 'ysi', 'ysf', 'ds']) {
+      expect(isAwaitingCharArg(type(keys).state), keys).toBe(true)
+    }
+    expect(isAwaitingCharArg(INITIAL_VIM_STATE)).toBe(false)
   })
 })

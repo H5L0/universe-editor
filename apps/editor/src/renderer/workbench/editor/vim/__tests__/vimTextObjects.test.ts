@@ -5,10 +5,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   extendVisualByTextObject,
+  findVimSurroundPair,
   findVimTextObjectByKey,
   getVimTextObject,
 } from '../vimTextObjects.js'
-import type { VimTextObjectId } from '../vimTypes.js'
+import type { VimSurroundDelimiter, VimTextObjectId } from '../vimTypes.js'
 import type { VimVisualSelection } from '../vimVisual.js'
 
 function reader(lines: string[]) {
@@ -302,5 +303,43 @@ describe('extendVisualByTextObject', () => {
 
   it('an empty object leaves the selection alone', () => {
     expect(extend(['f()'], [1, 3], [1, 3], '(')).toBeNull()
+  })
+})
+
+describe('findVimSurroundPair', () => {
+  const pair = (
+    lines: string[],
+    at: [number, number],
+    delimiter: VimSurroundDelimiter,
+    count = 1,
+  ) => {
+    const found = findVimSurroundPair(
+      reader(lines),
+      { line: at[0], column: at[1] },
+      delimiter,
+      count,
+    )
+    return found === null
+      ? null
+      : `${found.open.line}:${found.open.column}-${found.close.line}:${found.close.column}`
+  }
+
+  it('finds the quotes around the cursor without absorbing whitespace', () => {
+    expect(pair(['x "ab" y'], [1, 5], '"')).toBe('1:3-1:6')
+    // The cursor on a quote still resolves the pair it belongs to.
+    expect(pair(['x "ab" y'], [1, 3], '"')).toBe('1:3-1:6')
+    expect(pair(['x "ab" y'], [1, 6], '"')).toBe('1:3-1:6')
+  })
+
+  it('finds enclosing brackets, including nested ones with a count', () => {
+    expect(pair(['f(a, (bc), d)'], [1, 8], '(')).toBe('1:6-1:9')
+    expect(pair(['f(a, (bc), d)'], [1, 8], '(', 2)).toBe('1:2-1:13')
+    expect(pair(['let x = [1, [2], 3];'], [1, 14], '[')).toBe('1:13-1:15')
+  })
+
+  it('returns null without an enclosing pair', () => {
+    expect(pair(['no quotes here'], [1, 3], '"')).toBeNull()
+    expect(pair(['f(a, b)'], [1, 2], '{')).toBeNull()
+    expect(pair(['unclosed "x'], [1, 4], '"')).toBeNull()
   })
 })

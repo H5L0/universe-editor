@@ -753,6 +753,32 @@ export function createVimEditorController(
     linewise(command, { register }) {
       if (!edits.runLinewise(command.operator, command.count, register)) commandFailed = true
     },
+    'surround-add'(command) {
+      if (!edits.surroundAdd(command.target, command.open, command.close, command.count)) {
+        commandFailed = true
+      }
+    },
+    'surround-add-visual'(command) {
+      const selection = visual
+      const model = editor.getModel()
+      if (selection === null || model === null) return
+      lastVisual = selection
+      visual = null
+      renderedSelectionKey = null
+      editor.setPosition(
+        toMonaco(clampNormalPosition(model, visualStartPosition(selection))),
+        'vim',
+      )
+      if (!edits.surroundAddVisual(selection, command.open, command.close, command.count)) {
+        commandFailed = true
+      }
+    },
+    'surround-change'(command) {
+      if (!edits.surroundChange(command.old, command.open, command.close)) commandFailed = true
+    },
+    'surround-delete'(command) {
+      if (!edits.surroundDelete(command.delimiter)) commandFailed = true
+    },
     'enter-insert': (command) => edits.enterInsert(command.placement),
     'exit-insert': () => finishInsertSession(),
     'delete-char'(command, { register }) {
@@ -903,12 +929,18 @@ export function createVimEditorController(
   /** The change `.` would replay for this command, or null when it is not repeatable. */
   function changeFor(command: VimCommand, register: string | null): VimLastChange | null {
     if (replaying || !isRepeatableChange(command)) return null
-    if (command.type !== 'visual-action') {
+    if (command.type !== 'visual-action' && command.type !== 'surround-add-visual') {
       return { command, register, insertedText: null }
     }
     if (visual === null) return null
     // Block `c` leaves one cursor per row, which `.` cannot type into.
-    if (command.action === 'change' && visual.mode === 'visual-block') return null
+    if (
+      command.type === 'visual-action' &&
+      command.action === 'change' &&
+      visual.mode === 'visual-block'
+    ) {
+      return null
+    }
     return { command, register, insertedText: null, visualExtent: visualExtent(visual) }
   }
 

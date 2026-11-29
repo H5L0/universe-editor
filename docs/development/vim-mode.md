@@ -62,11 +62,12 @@ Vim 模式是**工作台级**能力，不在 Monaco 内注册原生命令，也�
 | `vimMotions.ts` | **`VIM_MOTIONS`**：每个 motion 一条 `{ id, keys, kind, resolve, resolveForOperator?, needsChar? }`；含 `f/F/t/T/;/,`、`%`、`N%`、`cw`=`ce` 特例 |
 | `vimWordMotions.ts` | 词类（keyword / 标点 / 空白 / CJK 成词）与 `w/b/e` 的行走 |
 | `vimOperators.ts` | **`VIM_OPERATORS`**：`d y c > < g~ gu gU`（`prefix: 'g'` 的经 `g` 前缀表到达）；范围推导（linewise / inclusive / exclusive、o_v 规则、EOF 删行）；`VimOperatorHost` 只描述效果，不碰 Monaco |
-| `vimTextObjects.ts` | **`VIM_TEXT_OBJECTS`**：`w W " ' \` ( [ { < p t`（含 `b` / `B` / 闭括号别名），`i` / `a` 两种 |
+| `vimTextObjects.ts` | **`VIM_TEXT_OBJECTS`**：`w W " ' \` ( [ { < p t`（含 `b` / `B` / 闭括号别名），`i` / `a` 两种；`findVimSurroundPair` 只取两个定界符位置（不吞空白），供 `cs` / `ds` |
+| `vimSurround.ts` | `ys` / `cs` / `ds` / Visual `S` 的定界符表：键（含 `b` / `B` / 闭括号 / 引号）→ 规范化 delimiter + 开闭串；`VISUAL_SURROUND_KEYS` 只放没有其它 Visual 绑定的 `(` `)` `'` `` ` `` |
 | `vimVisual.ts` | `VISUAL_ACTION_KEYS` / `VISUAL_G_ACTION_KEYS`（Visual 下的 `d y c > < ~ u U J r p P…`）、anchor/cursor → Monaco 选区、块选区的逐行范围、`visualExtent`（供 `.` 重放） |
 | `vimRegisters.ts` | 窗口级寄存器：`""`、`"0`、编号删除寄存器 `"1`–`"9`、小删除寄存器 `"-`、`"a`–`"z`（大写追加）、`"_`；`"+` / `"*` 只在此识别名字，读写在 controller |
 | `vimSession.ts` | 跨编辑器的 `.` 重复（最近一次可重复改动）与 `;` `,` 的最近一次 find；`isRepeatableChange` / `withCount` |
-| `vimEdits.ts` | 缓冲区改动：operator 的 host 实现、`x/s/r/~/p/J`、Visual 动作、`enterInsert` / `exitInsert`（**Insert 退出：关闭 undo 组并把光标左移一格**）、undo 分组（每个 Normal 命令一个 `u` 步；`cw`/`s`/`o` 与随后输入共一组） |
+| `vimEdits.ts` | 缓冲区改动：operator 的 host 实现、`x/s/r/~/p/J`、Visual 动作、surround（`ys` / `cs` / `ds`：charwise 内联包裹、linewise 定界符各占一行并用 buffer 的 EOL、`cs` / `ds` 只替换两个定界符字符）、`enterInsert` / `exitInsert`（**Insert 退出：关闭 undo 组并把光标左移一格**）、undo 分组（每个 Normal 命令一个 `u` 步；`cw`/`s`/`o` 与随后输入共一组） |
 | `vimViewport.ts` | 折叠 / 屏幕行 motion、`zt/zz/zb`、`H/M/L`、`[z/]z`、`Ctrl+E/Y`（粘性滚动高度修正见下） |
 | `vimSearch.ts` / `vimSearchController.ts` / `vimSearchWidget.ts` / `vimSearch.css` | 字面量搜索纯逻辑（smartcase、`\c`/`\C`、wrapscan）/ `/ ? n N * #` 与 hlsearch 生命周期 / 搜索框 widget（IME 组合守卫） |
 | `vimInputMethod.ts` | **窗口级**输入法归属（owner 模型）：`requestInputMethod(owner, service, desired)` 只在状态迁移时发 IPC 并串行化；`releaseInputMethod(owner, service)` 仅当前持有英文的 owner 才生效。编辑器 controller / 终端 Normal / `VimImeCoordinator` 共用 |
@@ -209,7 +210,7 @@ vimDispatcher.editorStroke → controller.handleKeyDown
 
 **关 Monaco content hover**：`ContentHoverController` 只在 `editor.onKeyDown` 里隐藏 hover（以及鼠标 / 滚动 / 换 model），且不跟随光标；Vim 在 window capture 消费按键后它收不到 keydown，所以 controller 对每个 handled 击键主动关闭（`vimEditorHover.ts` 用 `editor.contrib.contentHover.isHoverVisible` 守卫，无 hover 时零额外调用）。`K` / `gh` 例外，它们自己拥有 hover；leader / `Ctrl+O` 等由共享引擎执行的编辑器击键由 dispatcher 在 `feedSequence` 里调用 surface 的 `dismissHover()`。
 
-reducer 是纯函数：`VimState = { mode, count, operatorCount, pendingOperator, pending, register }`。`mode` 含 `normal / insert / visual / visual-line / visual-block`；`pending` 一次只会有一个（`g z [ ]` 前缀、`f/t` 等待字符、`r` 等待字符、`"` 等待寄存器名、`i`/`a` 等待文本对象）。`effectiveCount` 把 operator 前后的计数相乘（`2d3w` = `d6w`）。
+reducer 是纯函数：`VimState = { mode, count, operatorCount, pendingOperator, pending, register }`。`mode` 含 `normal / insert / visual / visual-line / visual-block`；`pending` 一次只会有一个（`g z [ ]` 前缀、`f/t` 等待字符、`r` 等待字符、`"` 等待寄存器名、`i`/`a` 等待文本对象、`ys` 的 target / 文本对象 / find 字符、`cs` / `ds` / `S` 等待定界符）。`effectiveCount` 把 operator 前后的计数相乘（`2d3w` = `d6w`）。
 
 **pending 的取消规则**：`r f t F T "` 等字符参数与 `i` / `a`、`g z [ ]` 前缀等待期间，Backspace / Delete / Enter / Tab / Insert / 方向键 / Home / End / PageUp / PageDown 这类会在 Monaco 里改动或移动的键（`EDITING_KEYS`）取消 pending 并**吞掉**，不会漏给 Monaco；F 键与修饰键不在此列，照常放行。例外是它们本身能当字符参数：`r<Space>`、`r<Enter>`（换行）、`f<Tab>` / `r<Tab>` 可用。leader 同理——编辑器正在等字符参数（`controller.isAwaitingCharArg()`，经 `IVimSurfaceActions.isAwaitingCharArg` 暴露）时，`Space` 是参数而不是 leader（`dispatchEditorSequence` 先判断它）。
 
@@ -228,6 +229,7 @@ reducer 是纯函数：`VimState = { mode, count, operatorCount, pendingOperator
 ### Visual / `.` / 寄存器 / 光标
 
 - **Visual**：controller 持有 `anchor` + `cursor` 两个**落在字符上**的位置并渲染成 Monaco 选区，从不回读 Monaco 的选区（所以 `o` 换端后选区在两个方向都是闭区间）。`v` / `V` / `Ctrl+V` 互相切换，同键再按退出；`gv` 重选上次区域；Visual 下 `i` / `a` 取文本对象并扩展选区：重复 `iw`/`ip` 扩到下一个，重复 `i(` / `a(` 等括号对象逐层向外扩展，反向选区（`o` 换端后）的 `iw` 向前扩展。`gv` 重选的区域按当前文档裁剪，越界不抛。undo / redo 后清掉残留选区（`collapseResidualSelection`）。子模式经 `onSubModeChange` → `vimModeService.setEditorSubMode`，对 context key 而言仍是 `vimNormalMode`，另有 `vimVisualMode`；状态栏文字区分 `VISUAL` / `V-LINE` / `V-BLOCK`。Visual 下的 `Esc`：有待定前缀先取消，再按才退出。
+- **Surround**：`ys{motion|textobject|s}{char}` 复用 `d` 的范围推导包裹目标（垂直 motion 与 linewise 文本对象让定界符各占一行，并用 buffer 自己的 EOL；charwise 目标用 `getValueInRange` 取原文，CRLF 不被改写）。Visual 下 `(` `)` `'` `` ` `` 直接包裹选区，`S{char}` 是兜底（`"` `[` `{` `<` 等符号已被寄存器 / 段落 / 缩进 / 前缀占用）；Visual `S` 原先的「change 整行」语义随之移除，`R` 保留。`cs{old}{new}` / `ds{char}` 走 `findVimSurroundPair`（引号不吞相邻空白），找不到成对定界符即 no-op、不写 undo、不覆盖 `.` 的重放记录；Visual block 下 no-op。
 - **`.` 重复**：`runCommand` 用 `changeFor` 记录最近一次可重复改动（yank 与移动不记）；开了 Insert 会话的改动（`cw`、`o`、`A`…）在会话结束时连同输入文本一并存档（`finishInsertSession`），`.` 重放时先跑命令再重放 Insert 会话。会话记录的是**按键流**（`VimInsertReplay`：`type` / `delete-left` / `delete-right` / `tab`），重放时以 `keyboard` 来源触发 Monaco 编辑命令，所以自动缩进 / 自动闭合会重新触发；记录期间出现方向键等移动则截断（只重放移动之前的按键）；按键流不可信（IME 组合、Ctrl 组合键、程序化输入）时退回字面文本（`typeText`）。Visual operator 存 `visualExtent`，重放时在光标处造同等大小的选区。`3.` 用新计数替换并成为后续 `.` 的计数。`.` 状态在 `vimSession.ts`，**窗口级**，跨分屏共享。块 `c` 因每行一个光标无法重放，不记录。
 - **寄存器**：`vimRegisters.ts` 管 `""` / `"0` / 编号 `"1`–`"9` / 小删除 `"-` / 具名（大写追加）/ 黑洞；写入总会落到 `""`，只有无寄存器名的 yank 才写 `"0`（delete 不覆盖 `"0`）。无寄存器名的 delete / change 跨行（或整行）时推入编号寄存器 `"1`–`"9`（逐级后移），不跨行的写小删除寄存器 `"-`；Vim 里 `d%` `d/` `dn` `d{` 等总用 `"1` 的例外**未实现**（host 不向寄存器层传 motion）。`"+` / `"*` 及 `vim.useSystemClipboard`（让 `""` 与系统剪贴板互通）在 controller 里经 `readClipboardText` / `writeClipboardText` 异步读写；从剪贴板读回的文本若与自己上次写入的相同，则保留 linewise / blockwise 形态。读剪贴板失败会降级到内部寄存器，只 `console.debug`。异步粘贴带 `pasteGeneration` / `contentVersion` 守卫：等待剪贴板期间光标或内容变了就放弃，不会粘到错误位置。
 - **Insert 进出**：进入前 `pushUndoStop`（上一步自成一个撤销单元）；`Esc` 时 `finishInsertSession` → 重复输入（`3ifoo`）→ `exitInsert`（再 `pushUndoStop` 关闭撤销组，**光标左移一格**，块插入后收成单光标）。因此 `u` 一次撤销整个 Insert。

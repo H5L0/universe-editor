@@ -59,7 +59,7 @@ export function visualEolAfterMotion(previous: boolean, motion: VimMotion): bool
 
 export interface VimVisualActionDef {
   readonly action: VimVisualAction
-  /** Treat the selection as whole lines (`X`, `Y`, `S`). Ignored in block mode. */
+  /** Treat the selection as whole lines (`X`, `Y`, `R`). Ignored in block mode. */
   readonly linewise?: true
   /** Block mode: every row runs to its end (`D`, `C`). */
   readonly toEol?: true
@@ -98,7 +98,6 @@ export const VISUAL_ACTION_KEYS: ReadonlyMap<string, VimVisualActionDef> = new M
       description: 'Change the selected lines (block: to end of line)',
     },
   ],
-  ['S', { action: 'change', linewise: true, description: 'Change the selected lines' }],
   ['R', { action: 'change', linewise: true, description: 'Change the selected lines' }],
   ['>', { action: 'shift-right', description: 'Indent the selected lines' }],
   ['<', { action: 'shift-left', description: 'Outdent the selected lines' }],

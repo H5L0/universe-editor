@@ -84,6 +84,11 @@ export function isRepeatableChange(command: VimCommand): boolean {
       return command.operator !== 'y'
     case 'visual-action':
       return command.action !== 'yank'
+    case 'surround-add':
+    case 'surround-add-visual':
+    case 'surround-change':
+    case 'surround-delete':
+      return true
     case 'enter-insert':
     case 'delete-char':
     case 'substitute-char':
@@ -122,6 +127,8 @@ export function withCount(command: VimCommand, count: number): VimCommand {
     case 'join-lines':
     case 'replace-char':
     case 'toggle-case':
+    case 'surround-add':
+    case 'surround-add-visual':
       return { ...command, count }
     case 'enter-insert':
       return count > 1 ? { ...command, count } : command

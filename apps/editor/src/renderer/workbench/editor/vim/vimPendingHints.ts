@@ -154,6 +154,28 @@ function operatorPendingItems(operator: VimOperator): readonly IVimPendingHintIt
   return items
 }
 
+let surroundTarget: readonly IVimPendingHintItem[] | undefined
+
+/** Keys after `ys`: the current line, a text object, or a motion to wrap. */
+function surroundTargetItems(): readonly IVimPendingHintItem[] {
+  if (surroundTarget !== undefined) return surroundTarget
+  const items: IVimPendingHintItem[] = [
+    item('s', localize('vim.whichKey.surroundLine', 'Surround the current line')),
+    item('i', localize('vim.whichKey.innerTextObject', 'Inner text object'), true),
+    item('a', localize('vim.whichKey.aroundTextObject', 'Around text object'), true),
+  ]
+  const seen = new Set(items.map((entry) => entry.key))
+  for (const motion of VIM_MOTIONS) {
+    for (const key of motion.keys) {
+      if (seen.has(key)) continue
+      seen.add(key)
+      items.push(item(key, describeVimKeyHelp(motion.description)))
+    }
+  }
+  surroundTarget = items
+  return items
+}
+
 /** The keys that can follow the core's pending prefix, or undefined when there is no list. */
 export function computeVimPendingHint(
   state: VimState,
@@ -172,6 +194,16 @@ export function computeVimPendingHint(
       case 'textobject':
         items = textObjectItems(pending.around)
         break
+      case 'surround-target':
+        items = surroundTargetItems()
+        break
+      case 'surround-object':
+        items = textObjectItems(pending.around)
+        break
+      case 'surround-find':
+      case 'surround-delimiter':
+        // A delimiter / character argument, not a choice of commands.
+        return undefined
       case 'g':
         if (state.pendingOperator !== null) items = operatorGItems(state.pendingOperator)
         else if (isVisualMode(state.mode)) items = visualGItems()

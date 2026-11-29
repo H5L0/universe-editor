@@ -21,6 +21,11 @@ import { accumulateCount, isCountDigitKey, isFunctionKeyName } from './vimKeyUti
 import { findVimMotionByKey } from './vimMotions.js'
 import { findVimOperatorByKey, getVimOperator, prefixedVimOperators } from './vimOperators.js'
 import { isValidVimRegisterName } from './vimRegisters.js'
+import {
+  findVimSurroundDelimiter,
+  formatVimSurroundTarget,
+  VISUAL_SURROUND_KEYS,
+} from './vimSurround.js'
 import { findVimTextObjectByKey } from './vimTextObjects.js'
 import { VISUAL_ACTION_KEYS, VISUAL_G_ACTION_KEYS } from './vimVisual.js'
 import {
@@ -173,13 +178,20 @@ function badArgumentKey(state: VimState, key: string): VimKeyResult {
  */
 export function isAwaitingCharArg(state: VimState): boolean {
   const pending = state.pending
-  return (
-    pending !== null &&
-    (pending.kind === 'find' ||
-      pending.kind === 'replace' ||
-      pending.kind === 'register' ||
-      pending.kind === 'textobject')
-  )
+  if (pending === null) return false
+  switch (pending.kind) {
+    case 'find':
+    case 'replace':
+    case 'register':
+    case 'textobject':
+    case 'surround-target':
+    case 'surround-object':
+    case 'surround-find':
+    case 'surround-delimiter':
+      return true
+    default:
+      return false
+  }
 }
 
 /** The prefix key behind a pending state, or null for the argument-taking kinds. */
@@ -189,6 +201,10 @@ function prefixKindOf(pending: VimPending): VimPendingKind | null {
     case 'replace':
     case 'register':
     case 'textobject':
+    case 'surround-target':
+    case 'surround-object':
+    case 'surround-find':
+    case 'surround-delimiter':
       return null
     default:
       return pending.kind
@@ -800,9 +816,106 @@ function resolveTypedKey(state: VimState, key: string): VimKeyResult | null {
         count,
       })
     }
+    case 'surround-object': {
+      const object = findVimTextObjectByKey(key)
+      if (object === undefined) return badArgumentKey(state, key)
+      return pendingResult({
+        ...state,
+        pending: {
+          kind: 'surround-delimiter',
+          action: 'add',
+          target: { type: 'textobject', object: object.id, around: pending.around },
+        },
+      })
+    }
+    case 'surround-find': {
+      const char = argumentChar(key, false)
+      if (char === null) return badArgumentKey(state, key)
+      return pendingResult({
+        ...state,
+        pending: {
+          kind: 'surround-delimiter',
+          action: 'add',
+          target: { type: 'motion', motion: pending.motion, char },
+        },
+      })
+    }
+    case 'surround-delimiter': {
+      const resolution = findVimSurroundDelimiter(key)
+      if (resolution === undefined) return badArgumentKey(state, key)
+      if (pending.action === 'delete') {
+        return emit(state, { type: 'surround-delete', delimiter: resolution.delimiter })
+      }
+      if (pending.action === 'change') {
+        if (pending.old === undefined) {
+          return pendingResult({
+            ...state,
+            pending: { kind: 'surround-delimiter', action: 'change', old: resolution.delimiter },
+          })
+        }
+        return emit(state, {
+          type: 'surround-change',
+          old: pending.old,
+          open: resolution.open,
+          close: resolution.close,
+        })
+      }
+      const count = Math.max(1, effectiveCount(state))
+      if (isVisualMode(state.mode)) {
+        return emit(
+          state,
+          { type: 'surround-add-visual', open: resolution.open, close: resolution.close, count },
+          'normal',
+        )
+      }
+      const target = pending.target
+      if (target === undefined) return badArgumentKey(state, key)
+      return emit(state, {
+        type: 'surround-add',
+        target,
+        open: resolution.open,
+        close: resolution.close,
+        count,
+      })
+    }
     default:
       return null
   }
+}
+
+/**
+ * Second key of `ys`: a count, a motion, a text object (`i` / `a`), or a second
+ * `s` for the current line. Anything else cancels.
+ */
+function resolveSurroundTarget(state: VimState, key: string): VimKeyResult {
+  if (isCountDigitKey(key) || (key === '0' && state.count > 0)) {
+    return pendingResult({ ...state, count: accumulateCount(state.count, Number(key)) })
+  }
+  if (key === 'i' || key === 'a') {
+    return pendingResult({ ...state, pending: { kind: 'surround-object', around: key === 'a' } })
+  }
+  if (key === 's') {
+    return pendingResult({
+      ...state,
+      pending: { kind: 'surround-delimiter', action: 'add', target: { type: 'line' } },
+    })
+  }
+  const motionDef = findVimMotionByKey(key)
+  if (motionDef === undefined) return unclaimedKey(state, key)
+  if (motionDef.needsChar === true) {
+    return pendingResult({
+      ...state,
+      pending: { kind: 'surround-find', motion: motionDef.id as VimFindMotion },
+    })
+  }
+  return pendingResult({
+    ...state,
+    pending: {
+      kind: 'surround-delimiter',
+      action: 'add',
+      target: { type: 'motion', motion: motionDef.id },
+    },
+  })
 }
 
 /** Keys specific to Visual mode, after the prefix/count/register machinery has had its turn. */
@@ -818,6 +931,24 @@ function reduceVisualKey(state: VimState, key: string): VimKeyResult {
   }
   if (key === 'i' || key === 'a') {
     return pendingResult({ ...state, pending: { kind: 'textobject', around: key === 'a' } })
+  }
+  if (VISUAL_SURROUND_KEYS.has(key)) {
+    const pair = findVimSurroundDelimiter(key)
+    if (pair !== undefined) {
+      return emit(
+        state,
+        {
+          type: 'surround-add-visual',
+          open: pair.open,
+          close: pair.close,
+          count: Math.max(1, effectiveCount(state)),
+        },
+        'normal',
+      )
+    }
+  }
+  if (key === 'S') {
+    return pendingResult({ ...state, pending: { kind: 'surround-delimiter', action: 'add' } })
   }
   if ((key === 'I' || key === 'A') && state.mode === 'visual-block') {
     return emit(state, { type: 'visual-block-insert', at: key === 'I' ? 'start' : 'end' }, 'normal')
@@ -940,6 +1071,10 @@ export function reduceVimKey(
   // `g<BS>` / `z<Del>`: an editing key cannot finish a prefix, and must not act on its own either.
   if (state.pending !== null && EDITING_KEYS.has(key)) return swallow(state)
 
+  if (state.pending !== null && state.pending.kind === 'surround-target') {
+    return resolveSurroundTarget(state, key)
+  }
+
   const functional = functionalKeyResult(state, key)
   if (functional !== null) return functional
 
@@ -991,6 +1126,30 @@ export function reduceVimKey(
     }
     if (key === 'i' || key === 'a') {
       return pendingResult({ ...state, pending: { kind: 'textobject', around: key === 'a' } })
+    }
+    // `ys` / `cs` / `ds` reuse `s` under `y` / `c` / `d`, where Vim has no motion by that name.
+    if (key === 's') {
+      if (state.pendingOperator === 'y') {
+        return pendingResult({
+          ...state,
+          pendingOperator: null,
+          pending: { kind: 'surround-target' },
+        })
+      }
+      if (state.pendingOperator === 'c') {
+        return pendingResult({
+          ...state,
+          pendingOperator: null,
+          pending: { kind: 'surround-delimiter', action: 'change' },
+        })
+      }
+      if (state.pendingOperator === 'd') {
+        return pendingResult({
+          ...state,
+          pendingOperator: null,
+          pending: { kind: 'surround-delimiter', action: 'delete' },
+        })
+      }
     }
   }
 
@@ -1044,6 +1203,14 @@ const OPERATOR_DISPLAY: Record<VimOperator, string> = {
 export function formatPendingKeys(state: VimState): string {
   let text = ''
   if (state.register !== null) text += `"${state.register}`
+  const surround = surroundCommandParts(state)
+  if (surround !== null) {
+    // `2ys3w`: the count typed before `ys` lives in `operatorCount`, the one after it in `count`.
+    if (state.operatorCount > 0) text += String(state.operatorCount)
+    text += surround.head
+    if (state.count > 0) text += String(state.count)
+    return text + surround.tail
+  }
   if (state.pendingOperator === null) {
     if (state.count > 0) text += String(state.count)
   } else {
@@ -1071,4 +1238,29 @@ export function formatPendingKeys(state: VimState): string {
     }
   }
   return text
+}
+
+/** `ys` / `cs` / `ds` / Visual `S` are not operators, so their keys are rendered around the count. */
+function surroundCommandParts(
+  state: VimState,
+): { readonly head: string; readonly tail: string } | null {
+  const pending = state.pending
+  if (pending === null) return null
+  switch (pending.kind) {
+    case 'surround-target':
+      return { head: 'ys', tail: '' }
+    case 'surround-object':
+      return { head: 'ys', tail: pending.around ? 'a' : 'i' }
+    case 'surround-find':
+      return { head: 'ys', tail: pending.motion }
+    case 'surround-delimiter': {
+      if (pending.action === 'delete') return { head: 'ds', tail: '' }
+      if (pending.action === 'change') return { head: 'cs', tail: pending.old ?? '' }
+      if (isVisualMode(state.mode)) return { head: '', tail: 'S' }
+      const tail = pending.target === undefined ? '' : formatVimSurroundTarget(pending.target)
+      return { head: 'ys', tail }
+    }
+    default:
+      return null
+  }
 }
