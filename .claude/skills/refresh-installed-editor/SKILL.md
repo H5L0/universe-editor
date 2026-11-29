@@ -108,6 +108,7 @@ node .claude/skills/refresh-installed-editor/refresh-installed-editor.mjs
 | 预检 / pull / 依赖 / 构建 | 未关闭，可继续使用 | 查看日志修复后重跑；若产物已完整可加 `--skip-build` |
 | 有其它运行中的会话（开跑或关闭前） | 未关闭，未做任何写操作或仅完成构建 | 结束/停掉这些会话后重跑；构建已完成时加 `--skip-build` |
 | 安装版不支持 `--agent-sessions` | 未关闭，未做任何写操作 | 先手动更新安装版到包含该查询命令的版本 |
+| 有外部 Node 托管进程占用编辑器 exe（如外部插件借用它跑冒烟测试） | 未关闭，未做任何写操作（关闭前即中止） | 脚本会列出 PID 与命令行；先结束这些进程，再加 `--skip-build` 重跑（脚本不强杀） |
 | 关闭进程 | 编辑器保持运行（确认框等待中或未响应） | 脚本不强杀；确认框点 Exit（旧安装版不支持 skip 时可能要求手动确认），或手动 File → Exit 后加 `--skip-build` 重跑 |
 | 覆盖/校验 | 已关闭，可能半覆盖 | 修复文件占用/磁盘后加 `--skip-build` 重跑；`robocopy /E` 可重复执行 |
 | 重启 | 已关闭，安装目录已更新 | 手动运行安装目录下的 `Universe Editor.exe` |

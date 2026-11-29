@@ -393,7 +393,7 @@ function listProcesses() {
   const command = [
     '$ErrorActionPreference = "Stop"',
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    '@(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, Name, CreationDate) | ConvertTo-Json -Compress',
+    '@(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, Name, CreationDate, CommandLine) | ConvertTo-Json -Compress',
   ].join('; ')
   const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
     encoding: 'utf8',
@@ -421,6 +421,7 @@ function listProcesses() {
       parentPid: Number(item.ParentProcessId),
       path: String(item.ExecutablePath),
       name: String(item.Name ?? ''),
+      commandLine: typeof item.CommandLine === 'string' ? item.CommandLine : '',
       creationDate: parseWmiDate(item.CreationDate),
     }))
 }
@@ -437,6 +438,59 @@ function parseWmiDate(value) {
 
 function listInstallProcesses(installDir) {
   return listProcesses().filter((item) => isUnder(item.path, installDir))
+}
+
+/**
+ * 编辑器 exe 也会被外部工具当作 Node 运行时使用（`Universe Editor.exe <script.js> …`，
+ * 例如外部插件借用它跑冒烟测试）。这类进程不响应 `--quit`、不随编辑器退出，还会锁住
+ * exe 让覆盖失败。
+ */
+function isNodeHostedProcess(item) {
+  const commandLine = item.commandLine?.trim()
+  if (!commandLine) return false
+  const quoted = commandLine.startsWith('"')
+  const exeEnd = quoted ? commandLine.indexOf('"', 1) + 1 : item.path.length
+  const rest = commandLine.slice(exeEnd).trim()
+  if (!rest) return false
+  const first = rest.startsWith('"') ? rest.slice(1, rest.indexOf('"', 1)) : rest.split(/\s+/)[0]
+  return /\.(?:c|m)?js$/i.test(first ?? '')
+}
+
+function isEditorAppProcess(item) {
+  return !isNodeHostedProcess(item)
+}
+
+/**
+ * 找出挂在编辑器进程树之外的 Node 托管进程。编辑器自己的 helper（extension-host、
+ * ACP、语言服务器）命令行形态相同，但它们是主进程的子进程，会随 Job Object 一起结束，
+ * 靠父进程链区分。
+ */
+function findExternalNodeProcesses(allProcesses, installDir) {
+  const installProcesses = allProcesses.filter((item) => isUnder(item.path, installDir))
+  const appPids = new Set(installProcesses.filter(isEditorAppProcess).map((item) => item.pid))
+  const byPid = new Map(allProcesses.map((item) => [item.pid, item]))
+  const belongsToApp = (item) => {
+    let parentPid = item.parentPid
+    for (let depth = 0; depth < 16 && parentPid > 0; depth += 1) {
+      if (appPids.has(parentPid)) return true
+      const parent = byPid.get(parentPid)
+      if (!parent) return false
+      parentPid = parent.parentPid
+    }
+    return false
+  }
+  return installProcesses.filter((item) => isNodeHostedProcess(item) && !belongsToApp(item))
+}
+
+function nodeHostedProcessError(processes) {
+  const detail = processes
+    .map((item) => `  ${item.name}(${item.pid}): ${item.commandLine || item.path}`)
+    .join('\n')
+  return new CliError(
+    `安装目录下的编辑器 exe 正被外部进程当作 Node 运行时占用（不响应 --quit，且锁住 exe）：\n${detail}\n` +
+      '请先结束这些进程，再加 --skip-build 重跑；脚本不会强杀它们。',
+    7,
+  )
 }
 
 function gitHead(main) {
@@ -719,14 +773,19 @@ function requestInstalledEditorQuit(install, invoking) {
 }
 
 async function closeInstallProcesses(install, invoking, graceSeconds) {
-  let processes = listInstallProcesses(install.dir)
-  if (processes.length === 0) {
+  const allProcesses = listProcesses()
+  const installProcesses = allProcesses.filter((item) => isUnder(item.path, install.dir))
+  if (installProcesses.length === 0) {
     log('安装版未运行，跳过关闭')
     return 0
   }
-  const initialCount = processes.length
+  // 外部 Node 托管进程不响应 --quit，且锁住 exe；此时先不动编辑器，直接中止。
+  const external = findExternalNodeProcesses(allProcesses, install.dir)
+  if (external.length > 0) throw nodeHostedProcessError(external)
+  const initialCount = installProcesses.length
   requestInstalledEditorQuit(install, invoking)
   const deadline = Date.now() + graceSeconds * 1000
+  let processes = installProcesses
   while (Date.now() < deadline) {
     await sleep(POLL_INTERVAL_MS)
     processes = listInstallProcesses(install.dir)
@@ -819,7 +878,7 @@ async function launchInstalledEditor(installDir, exe) {
   child.unref()
   await sleep(2500)
   if (spawnError) throw new CliError(`启动编辑器失败: ${spawnError.message}`, 9)
-  const processes = listInstallProcesses(installDir)
+  const processes = listInstallProcesses(installDir).filter(isEditorAppProcess)
   if (processes.length === 0) {
     throw new CliError(
       `启动后未发现安装目录进程。可能有其它路径的 Universe Editor 实例占用了单实例锁；请手动启动: ${exe}`,
@@ -862,13 +921,14 @@ function preflight(options) {
 
   const allProcesses = listProcesses()
   const installProcesses = allProcesses.filter((item) => isUnder(item.path, install.dir))
+  const nodeHostedProcesses = findExternalNodeProcesses(allProcesses, install.dir)
   const foreignProcesses = allProcesses.filter(
     (item) => item.name === EXE_NAME && !isUnder(item.path, install.dir),
   )
   const { snapshot: sessionSnapshot, others: otherSessions } = collectOtherRunningSessions(
     install,
     options.invokingSession,
-    installProcesses.length > 0,
+    installProcesses.some(isEditorAppProcess),
   )
 
   return {
@@ -881,6 +941,7 @@ function preflight(options) {
     envFile,
     submodules,
     installProcesses,
+    nodeHostedProcesses,
     foreignProcesses,
     sessionSnapshot,
     otherSessions,
@@ -913,6 +974,14 @@ function printPreflightSummary(info) {
           '更新一次安装版后自动消失',
       )
     }
+  }
+  if (info.nodeHostedProcesses.length > 0) {
+    warn(
+      `检测到 ${info.nodeHostedProcesses.length} 个编辑器进程树之外的 Node 托管进程` +
+        `（借用编辑器 exe，不响应 --quit，且会锁住 exe 阻塞覆盖）：\n${info.nodeHostedProcesses
+          .map((item) => `  ${item.name}(${item.pid}): ${item.commandLine || item.path}`)
+          .join('\n')}\n请先结束它们，否则关闭编辑器后仍会中止。`,
+    )
   }
   if (info.foreignProcesses.length > 0) {
     warn(
@@ -947,6 +1016,13 @@ function printDryRun(options, info) {
   log(`安装版版本: ${info.installedVersion ?? '未知'}`)
   log(`构建源码版本: ${info.editorVersion}`)
   log(`运行中的安装目录进程: ${info.installProcesses.length}`)
+  if (info.nodeHostedProcesses.length > 0) {
+    warn(
+      `检测到编辑器进程树之外的 Node 托管进程（借用编辑器 exe，不响应 --quit，会阻塞覆盖）：\n${info.nodeHostedProcesses
+        .map((item) => `  ${item.name}(${item.pid}): ${item.commandLine || item.path}`)
+        .join('\n')}\n正式运行需先结束它们。`,
+    )
+  }
   if (info.foreignProcesses.length > 0) {
     warn(
       `发现安装目录外的 Universe Editor 进程: ${info.foreignProcesses
@@ -1234,7 +1310,7 @@ async function runFlow(options, info) {
   }
 
   // 构建期间可能又开了会话：关闭编辑器前必须重新确认。
-  const editorRunning = listInstallProcesses(info.install.dir).length > 0
+  const editorRunning = listInstallProcesses(info.install.dir).some(isEditorAppProcess)
   const { others: lateOtherSessions } = collectOtherRunningSessions(
     info.install,
     options.invokingSession,
@@ -1251,8 +1327,11 @@ async function runFlow(options, info) {
     options.invokingSession,
     options.graceSeconds,
   )
-  const remaining = listInstallProcesses(info.install.dir)
+  const afterClose = listProcesses()
+  const remaining = afterClose.filter((item) => isUnder(item.path, info.install.dir))
   if (remaining.length > 0) {
+    const external = findExternalNodeProcesses(afterClose, info.install.dir)
+    if (external.length > 0) throw nodeHostedProcessError(external)
     throw new CliError('关闭后重新检测到安装目录进程，已中止覆盖', 7)
   }
 
