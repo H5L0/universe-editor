@@ -178,9 +178,9 @@ entry.dispose()
 
 冒烟栈在 `apps/editor/e2e/`：Playwright + `_electron`，spec 经 `window.__E2E__` 探针调服务（`UNIVERSE_E2E=1`，production 剥除）。
 
-**1. 新建 spec**：`apps/editor/e2e/specs/smoke.myThing.spec.ts`
+**1. 新建 spec**：`apps/editor/e2e/specs/workbench/myThing.spec.ts`
 ```ts
-import { test, expect } from '../fixtures/electronApp.js'
+import { test, expect } from '../../fixtures/electronApp.js'
 
 test.describe('@p0 my thing', () => {
   test('does the thing', async ({ workbench }) => {
@@ -192,9 +192,9 @@ test.describe('@p0 my thing', () => {
 
 **2. 定位优先级**：ARIA role → `data-testid`（`part-<id>` / `activitybar-item-<id>` / `view-<id>` / `quick-input` / `statusbar-entry-<id>`）→ 命令 + ContextKey → CSS class。**禁止**断言 Monaco 内部 DOM（状态走 `getActiveEditorUri()`）。
 
-**3. 探针 API 不够用**：先扩 `src/shared/e2e/contract.ts`，再实现 `src/renderer/e2e/probe.ts`；保持白名单原则。
+**3. 探针不够用**：先扩 `src/shared/e2e/contract.ts` 再实现 `src/renderer/e2e/probe.ts`，保持白名单。
 
-**跑**：`pnpm e2e:smoke` / `pnpm e2e specs/<x>.spec.ts`。fixture 选型、tag 矩阵、踩坑见 `apps/editor/e2e/CLAUDE.md`。
+**跑**：`pnpm e2e:smoke` / `pnpm e2e specs/<领域>[/<x>.spec.ts]`。fixture 选型、tag 矩阵、踩坑见 `apps/editor/e2e/CLAUDE.md`。
 
 ## 套路 G：加一个性能打点 / 启动耗时检测
 

@@ -3,7 +3,7 @@
  *
  *  minimalModelEdit.retention — 外部刷新读回来的那份文本必须能被回收。
  *
- *  形状与 e2e `smoke.docSyncExternalReload` 相同：往真文件追加、整读回来、把差异段交给模型侧
+ *  形状与 e2e `editor/docSyncExternalReload` 相同：往真文件追加、整读回来、把差异段交给模型侧
  *  持有者的**替代品**。区别是这里问真实 GC（而不是只看堆曲线的斜率），所以「读进来的那份文本
  *  是否留在堆里」可以直接断言，也不随机器快慢漂移。
  *

@@ -23,7 +23,7 @@ test.describe('@p1 swarm disabled', () => {
     workbench,
   }) => {
     // The bootstrap focus restore lands after mount and can clobber a
-    // freshly-clicked Activity Bar item (see smoke.activityBar.spec.ts).
+    // freshly-clicked Activity Bar item (see workbench/activityBar.spec.ts).
     await workbench.waitForBootstrapFocusSettled()
 
     const item = workbench.activityBar.item(SWARM_CONTAINER)

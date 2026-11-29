@@ -44,4 +44,4 @@ return entry.remote && !entry.isBuiltin ? this._authority : undefined
 e2e 直连模式（`UNIVERSE_REMOTE_SERVER_CMD`）下 daemon 的 `--data-dir` 落在
 `<userData>/remote-direct/<authority>`（`apps/editor/src/main/services/remote/remoteConnectionMainService.ts:622` 的 `_bringUpDirect`），所以每个 authority 的远端 `user-extensions`、`extensions.json` 天然隔离，且被安装引擎与远端 host 共用（两者都从 `remote-server/src/serverPaths.ts` 解析）。
 
-扩展侧的远端 spec 是 `apps/editor/e2e/specs/remote.extensions.spec.ts`（`@regression`）：本地构建 `.vsix` → 上传安装进 daemon 的 `<dataDir>/user-extensions` → 远端 host 重扫后贡献的命令出现 → 卸载同时清掉记录与命令；另一条用例禁用远端扩展并断言生效的 disabled 集合随之变化。
+扩展侧的远端 spec 是 `apps/editor/e2e/specs/remote/extensions.spec.ts`（`@regression`）：本地构建 `.vsix` → 上传安装进 daemon 的 `<dataDir>/user-extensions` → 远端 host 重扫后贡献的命令出现 → 卸载同时清掉记录与命令；另一条用例禁用远端扩展并断言生效的 disabled 集合随之变化。

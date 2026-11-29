@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Shared driver helpers for the smoke.vim*.spec.ts family.
+ *  Shared driver helpers for the vim/*.spec.ts family.
  *
  *  Free functions over `page` (not a class) so a spec keeps whichever fixture it
  *  needs (`sharedApp` / `electronApp` / `coreTypescriptSharedApp`) and just

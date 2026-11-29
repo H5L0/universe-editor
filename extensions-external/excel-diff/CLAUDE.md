@@ -104,12 +104,12 @@ extensions-external/excel-diff/
 ```bash
 pnpm check                                    # lint+typecheck+test，仅看错误
 pnpm build                                    # e2e 跑 out/ 产物，改 renderer/main 后必重建
-pnpm e2ea specs/smoke.webviewDiff.spec.ts      # 含 @regression 用例，故用 e2ea；仓库根执行
+pnpm e2ea specs/preview/webviewDiff.spec.ts      # 含 @regression 用例，故用 e2ea；仓库根执行
 # 扩展侧：cd extensions-external/excel-diff && npm install && node esbuild.config.mjs && node scripts/pack.mjs
 # diff 算法快验：esbuild bundle src/diff.ts → import data:URL → 跑上面两个场景断言
 ```
 
-E2E 范例 `apps/editor/e2e/specs/smoke.webviewDiff.spec.ts`：内联极简 diff-capable 扩展（读 `panel.diffContext`、`TextDecoder` 解码 left/right 写进 iframe），`runCommand('_workbench.openWebviewDiff', payload)` 触发，poll `getActiveEditorTypeId()==='webviewDiff'`，`frameLocator` 断言两侧文本渲染。**不装真 SheetJS**（headless 稳定），只守护内核通路。
+E2E 范例 `apps/editor/e2e/specs/preview/webviewDiff.spec.ts`：内联极简 diff-capable 扩展（读 `panel.diffContext`、`TextDecoder` 解码 left/right 写进 iframe），`runCommand('_workbench.openWebviewDiff', payload)` 触发，poll `getActiveEditorTypeId()==='webviewDiff'`，`frameLocator` 断言两侧文本渲染。**不装真 SheetJS**（headless 稳定），只守护内核通路。
 
 ### 关键参考路径
 

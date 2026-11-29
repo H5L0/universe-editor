@@ -42,7 +42,7 @@ workspace 切换清空 / toolbar（Open in Graph / 折叠展开 / tree-list 持�
 ```bash
 pnpm check
 pnpm --filter @universe-editor/editor build         # e2e 跑 out/ 产物
-pnpm e2e specs/smoke.dirtyDiffPeek.spec.ts
+pnpm e2e specs/scm/dirtyDiffPeek.spec.ts
 pnpm --filter @universe-editor/git build            # 动了 Stage 后端（git 扩展 dist）
 ```
 

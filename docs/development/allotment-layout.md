@@ -32,7 +32,7 @@ allotment v1.20 的 `SplitView` 在 mount effect（deps `[]`）里创建，但�
 
 **教训**：
 - allotment 的 `onChange` / `onDragEnd` 回调内读 props **一律走 ref、勿信闭包**；
-- 守护测试须模拟**真实时间线**（seed state.json `isMaximized:true` 重启 + main 在 ready-to-show `maximize()` 与 renderer 初始布局竞速），而不是稳定后 live maximize——三条时间线（容器增长 / 最大化重启 / 增长→收缩）都在 `apps/editor/e2e/specs/smoke.maximizedSecondarySidebarRestore.spec.ts`。
+- 守护测试须模拟**真实时间线**（seed state.json `isMaximized:true` 重启 + main 在 ready-to-show `maximize()` 与 renderer 初始布局竞速），而不是稳定后 live maximize——三条时间线（容器增长 / 最大化重启 / 增长→收缩）都在 `apps/editor/e2e/specs/workbench/maximizedSecondarySidebarRestore.spec.ts`。
 
 > 排查时的旁注：本机 markdown 预览 cursor 对齐的 e2e 失败是**既有环境 flake**，与这里的布局问题无关，别当作线索。
 

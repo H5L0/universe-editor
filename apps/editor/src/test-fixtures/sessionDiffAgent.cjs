@@ -15,7 +15,7 @@
  *  A `shell` prompt instead writes newline-separated paths with NO tool_call, so
  *  those changes can only arrive through the fs-watch fallback.
  *
- *  Used by smoke.sessionChanges.spec to verify the full data path
+ *  Used by agents/sessionChanges.spec.ts to verify the full data path
  *  (agent → structuredPatch → tracker → Side Bar list → whole-file diff editor).
  *
  *  Committed as plain JS so it can be spawned via `node sessionDiffAgent.cjs`

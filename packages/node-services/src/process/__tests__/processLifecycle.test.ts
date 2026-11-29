@@ -623,7 +623,7 @@ describe('ProcessLifecycleRegistry orphan sweep (win32)', () => {
   // Regression: every console child gets a `conhost.exe` helper in its job; `.NET
   // Process.Start` orphans therefore look like "a wrapper still parenting a live
   // process". Counting the helper as the wrapped command kept such orphans alive
-  // forever (smoke.processLifecycleOrphan failed deterministically).
+  // forever (diagnostics/processLifecycleOrphan failed deterministically).
   it('reaps a dead-parent orphan whose only member child is the console host', () => {
     const backend = new FakeBackend()
     const { registry, killPid } = sweepRegistry(backend)

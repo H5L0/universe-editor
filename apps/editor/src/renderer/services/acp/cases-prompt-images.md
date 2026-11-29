@@ -23,7 +23,7 @@
 - **按键路由**：`AcpChatWidgetService` 按 **focused widget** 聚合 context key `acpPromptImageUndoAvailable` / `acpPromptImageRedoAvailable`；Action2 `UndoPromptImageAction` / `RedoPromptImageAction`（`ctrl+z` / `ctrl+y` + `ctrl+shift+z`，weight `ACP_SCOPED_KEY_WEIGHT`，`f1:false`，`when` 额外要求 `acpPromptInputFocused`）只在可撤/可重做时抢占。不可用时绑定不参与仲裁，`MonacoDefault` 的 `undo` 继续 defer 给 Monaco——纯文本撤销与截图前完全一致。
 - **无效化**：新 attach 清空 redo；手动点 × 删 chip → `dropEntriesFor([id])`（否则 `Ctrl+Z` 会把它复活）+ `invalidateRedo`；任何新编辑（用户键入，或 `insertRef` 这类程序化插入——它会推高版本并丢弃 redo）都 `invalidateRedo` 并重算 key；`setText` 走 `setValue` 清掉 Monaco 历史后经 `onDidResetHistory` → `reset()`（并推高 generation）；提交即使缓冲区已空也调 `handle.clearHistory()` 硬重置（`setText('')` 在等值时是 no-op）。
 - **undo/redo 不算用户输入**：`onEditorChange` 对 `source === 'undo' | 'redo'` 只镜像 text/caret + `syncImageUndoState()`，不关历史弹窗、不触发 `@@`/`@#` 选择器、不重置 popover dismiss（见 [cases-prompt-input-monaco.md](cases-prompt-input-monaco.md)）。
-- 测试：`__tests__/promptImageUndo.test.ts`（门控/批量/LIFO/prune/无效化/栈深/generation）；`PromptInput.test.tsx` 覆盖程序化插入后 key 重算；e2e `smoke.acpPasteImage.spec.ts` 的真实按键路径（I1 撤/重贴、I2 先图片后文本、I3 新编辑使 redo 失效）。`selection contexts`（`contexts` 列表）刻意未纳入撤销——其添加路径是 `setText` 语义改写，已知不一致。另外，attach 图片不会清 Monaco 的文本 redo 分支（Monaco 无公开的「只清 redo」API），但两栈按 `altVersion` 门控，不会出现顺序倒置，属可接受取舍。
+- 测试：`__tests__/promptImageUndo.test.ts`（门控/批量/LIFO/prune/无效化/栈深/generation）；`PromptInput.test.tsx` 覆盖程序化插入后 key 重算；e2e `agents/acpPasteImage.spec.ts` 的真实按键路径（I1 撤/重贴、I2 先图片后文本、I3 新编辑使 redo 失效）。`selection contexts`（`contexts` 列表）刻意未纳入撤销——其添加路径是 `setText` 语义改写，已知不一致。另外，attach 图片不会清 Monaco 的文本 redo 分支（Monaco 无公开的「只清 redo」API），但两栈按 `altVersion` 门控，不会出现顺序倒置，属可接受取舍。
 
 ## 共享控件 ChatImage：88×88 缩略图 + 锚定预览弹窗
 
@@ -55,18 +55,18 @@
 - 症状：升级内嵌 Monaco 后粘贴图片完全无反应。曾有一次「修复」把 paste handler 挂在 `ed.getContainerDomNode()`（`_promptEditorInner`）上并加主进程 `IHostService.readClipboardImage` 回退，还配了单测绿——**真实环境从未触发**。
 - 真因：`editContext: true` 给内层 `native-edit-context` div 绑了 Chromium EditContext API，**该元素及其 Monaco 子树内的 DOM 祖先都不再向普通 `addEventListener('paste')` 派发**；只有 `document` 层与 **Monaco DOM 之外**的 React 宿主 div（`_promptEditorHost` / drop-host）在 **capture 阶段**能可靠收到。单测 stub `<textarea>` 的合成 `fireEvent.paste` 绕过了真实 EditContext → 假绿。通用规范（键盘/剪贴板/输入类监听的挂载纪律）见 [docs/development/monaco-embedding.md](../../../../../../docs/development/monaco-embedding.md)。
 - 修法：paste 监听从 PromptMonacoEditor 的 containerDomNode 移到 PromptInput 的 drop-host div（`dropHostRef` + `useEffect` 原生 capture 监听），删掉 `onPaste` prop 管线。主进程回退逻辑本身正确、只是挂错了元素（同步 ClipboardEvent 在此上下文拿不到图字节，`navigator.clipboard.read()` 又被 Electron 权限挡住）。
-- E2E 回归 `apps/editor/e2e/specs/smoke.acpPasteImage.spec.ts`：`electronApp.evaluate` 用主进程 `clipboard.writeImage` 塞 PNG → 真 `Control+V` → 断言 `acp-prompt-image-chips`；echoAgent 加 `ECHO_AGENT_IMAGE=1` env 开 `promptCapabilities.image`，probe `installAcpEchoAgent` 加第三参 env。
+- E2E 回归 `apps/editor/e2e/specs/agents/acpPasteImage.spec.ts`：`electronApp.evaluate` 用主进程 `clipboard.writeImage` 塞 PNG → 真 `Control+V` → 断言 `acp-prompt-image-chips`；echoAgent 加 `ECHO_AGENT_IMAGE=1` env 开 `promptCapabilities.image`，probe `installAcpEchoAgent` 加第三参 env。
 
 ## acpProtocolTracer 大帧防护（相邻独立修复）
 
 - 多 MB 大图流式场景（Claude 侧或粘贴大图）确实会卡：`acpProtocolTracer._feed` 用 `scan` 偏移消除 O(m²) 行重组；单行超 `MAX_TRACE_LINE`（512KB）丢弃、只发 `<large frame N bytes elided>`；`redactForTrace` 兜底裁剪 base64。
-- 回归：e2e `smoke.agentsImageResume.spec.ts`（echoAgent `emit-image:<count>x<kb>` + 计时 `page.evaluate` 探针，3376ms → 940ms）。
+- 回归：e2e `agents/agentsImageResume.spec.ts`（echoAgent `emit-image:<count>x<kb>` + 计时 `page.evaluate` 探针，3376ms → 940ms）。
 - 它**不是**恢复卡死的主因（见上面红线节），两者独立。
 
 ## 测试与 e2e 要点
 
 - 单测：`promptImage.test.ts`（mime/限额/两种构造）、`promptImageUndo.test.ts`（撤销栈语义）、`ChatImage` 的 UI 测试、以及上节三个渲染链路测试。
-- e2e：`smoke.acpPasteImage.spec.ts`（真 Ctrl+V + Ctrl+Z/Ctrl+Y）、`smoke.agentsImageResume.spec.ts`（大帧/恢复耗时）、`smoke.acpFragmentCopy.spec.ts`（chip 可见性）。
+- e2e：`agents/acpPasteImage.spec.ts`（真 Ctrl+V + Ctrl+Z/Ctrl+Y）、`agents/agentsImageResume.spec.ts`（大帧/恢复耗时）、`agents/acpFragmentCopy.spec.ts`（chip 可见性）。
 - 图片 prompt 的 e2e 断言**必须 poll 到消息落地**：`sendAcpPrompt` 的 await 不等 echo 回复渲染完成（详见 skill `fix-ci-e2e-flake` 对应案例）。
 
 ## 关键参考路径

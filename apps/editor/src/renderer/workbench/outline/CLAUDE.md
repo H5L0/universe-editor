@@ -78,7 +78,7 @@ workbench/editor/previewScrollMap.ts            纯函数：源行号↔预览�
 - **tracker per editor group，门面只做分发**：分屏时每组各渲染一个 FileEditor（各一条面包屑），**每组必须跟随自己的 activeEditor**——全局单例只跟 `IEditorService.activeEditor`（活动组镜像）时，背景组面包屑会显示聚焦组的路径。OutlineView / @ / @: 用视图目标组的 `forGroup`（默认 openTargetPart），面包屑用本组。
 - **分支收敛在三处**：`_attach*` / `revealSymbol` / `_recomputeActiveSymbol`（现全在 `editorOutlineTracker.ts`），其余全主干——「给预览加大纲」当初只加一个分支，没动主干。
 - **预览用 controller 句柄而非直连**：预览是纯 React div 没有 Monaco API，`IMarkdownPreviewController` 抽象「滚到某行/顶部是第几行/聚焦/滚动事件」，让两分支对称。
-- **冷启动重试**：DocumentSymbol 依赖 LS，冷启动有延迟；指数退避 + generation 作废，避免「打开文件大纲一直空」又不无限重试（e2e `smoke.outline.spec.ts` 用 `test.slow()` + 轮询的原因）。
+- **冷启动重试**：DocumentSymbol 依赖 LS，冷启动有延迟；指数退避 + generation 作废，避免「打开文件大纲一直空」又不无限重试（e2e `outline/outline.spec.ts` 用 `test.slow()` + 轮询的原因）。
 - **偏好持久化用 GLOBAL scope**：sort/follow/filter 是跨工作区用户习惯（对标 VSCode）；折叠信号是瞬时 UI 动作，不持久化。
 
 ## 常见任务 → 改哪里
@@ -116,7 +116,7 @@ cd apps/editor && pnpm vitest run --project renderer-node --project renderer-dom
   src/renderer/workbench/editor/__tests__/previewScrollMap.test.ts
 pnpm check
 pnpm --filter @universe-editor/editor build         # e2e 跑 out/ 产物
-pnpm e2e specs/smoke.outline.spec.ts specs/smoke.breadcrumbs.spec.ts   # 仓库根执行
+pnpm e2e specs/outline/outline.spec.ts specs/outline/breadcrumbs.spec.ts   # 仓库根执行
 cd extensions/markdown && pnpm e2e -- specs/markdownPreview.spec.ts    # 切预览后大纲仍在
 ```
 

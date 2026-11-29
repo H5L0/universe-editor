@@ -37,4 +37,4 @@ packages/extension-host/src/hostTreeViews.ts（HostTreeViewRegistry：三级稳�
 ## 验证资产
 
 - 单测：`packages/extension-host/src/__tests__/hostTreeViews.test.ts`、`apps/editor/src/renderer/services/extensions/__tests__/TreeViewsService.test.ts`、`apps/editor/src/renderer/workbench/extensionViews/__tests__/ExtensionTreeView.test.tsx`
-- e2e：`apps/editor/e2e/specs/smoke.treeView.spec.ts`（@p1；内联 vsix 覆盖树渲染 / 懒展开 / 命令 / 刷新，以及 `view/item/context` 菜单的 when 门控）
+- e2e：`apps/editor/e2e/specs/workbench/treeView.spec.ts`（@p1；内联 vsix 覆盖树渲染 / 懒展开 / 命令 / 刷新，以及 `view/item/context` 菜单的 when 门控）

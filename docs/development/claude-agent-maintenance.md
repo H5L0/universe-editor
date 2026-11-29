@@ -87,7 +87,7 @@ SHA 记录当前 P2 起点；下表测试结果保留为**首批验收历史**�
 1. `acp-scenarios.test.ts` 的 AIR `session-load-replay` 快照顺序失败——随 AIR 专属快照删除消失，相对顺序不必提升为契约。
 2. 真实 CLI `session/new` 额外模型切换返回 `Internal error`——根因不是模型不存在，而是无凭据时原生 CLI 校验不了该 id；旧实现把该 SDK 错误原样透传成 `Internal error`（原文留在 details），现按实测文本归类为 `authentication_failed`，不再回显原文。不属环境污染，也无需放宽断言。
 
-**验收保留项**：全量 E2E 的 `smoke.windows.spec.ts` 有 3 项首跑在 8 秒内未达到预期、重试后通过：新窗口加载目录、窗口列表数量、退出后关闭所有窗口。最后一项超时时仍有 2 个窗口。三项在本批冒烟中通过，但尚未定位全量运行的首跑超时原因，不能认定为既有 flake 或与本批无关；本批未修改窗口实现或放宽超时。真实模型请求、生产网关、真实 SDK 历史复制及 fork 后 effort 继承仍未验证；性能标签与独立 `e2ea` 回归套件不计入已验证范围。（此段保留为前批历史；该首跑超时已在后续批次定位候选成因并加启动门禁，见「窗口用例的启动竞争与门禁」。）
+**验收保留项**：全量 E2E 的 `window/windows.spec.ts` 有 3 项首跑在 8 秒内未达到预期、重试后通过：新窗口加载目录、窗口列表数量、退出后关闭所有窗口。最后一项超时时仍有 2 个窗口。三项在本批冒烟中通过，但尚未定位全量运行的首跑超时原因，不能认定为既有 flake 或与本批无关；本批未修改窗口实现或放宽超时。真实模型请求、生产网关、真实 SDK 历史复制及 fork 后 effort 继承仍未验证；性能标签与独立 `e2ea` 回归套件不计入已验证范围。（此段保留为前批历史；该首跑超时已在后续批次定位候选成因并加启动门禁，见「窗口用例的启动竞争与门禁」。）
 
 #### 后续修复：网关模型目录同步（2026-10-20）
 
@@ -110,7 +110,7 @@ SHA 记录当前 P2 起点；下表测试结果保留为**首批验收历史**�
 - **fork 验收**：`typecheck`、`lint`、格式检查通过；全量 **2433 通过 / 31 跳过 / 0 失败**（50 个测试文件通过、3 个跳过）。
 - **产物与跨仓契约**：`pnpm agent:build` 通过；真实 CLI `2.1.287` 下跨仓契约 **42 / 42 通过**。测试使用临时 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`，剥离宿主网关与凭据环境变量，不发模型 prompt。42 项包含前批后已提交的 codex 契约扩充，不是本批新增 5 项。
 - **主仓全量检查**：`pnpm check:full` 通过，94 / 94 任务成功、93 个命中缓存；常规 integration 为 35 通过 / 37 跳过，不替代上述显式启用的真实 CLI 契约。
-- **Electron E2E**：定向 `pnpm e2e specs/smoke.agents.spec.ts` 1 通过；`pnpm e2e:smoke` 106 通过。`pnpm e2e` 成功退出，26 / 26 任务成功、25 个命中缓存；editor core 本批实跑：并行 298 通过 / 3 跳过 / 3 flaky，串行 11 通过，扩展 suite 命中缓存。3 项窗口用例再次首跑超时、重试通过：新窗口加载目录、窗口列表数量、退出后关闭所有窗口；退出用例 8 秒后仍有 2 个窗口。未修改窗口逻辑或放宽超时，原因仍待单独定位。未单独运行 `pnpm e2ea`，不宣称覆盖完整回归套件。
+- **Electron E2E**：定向 `pnpm e2e specs/agents/agents.spec.ts` 1 通过；`pnpm e2e:smoke` 106 通过。`pnpm e2e` 成功退出，26 / 26 任务成功、25 个命中缓存；editor core 本批实跑：并行 298 通过 / 3 跳过 / 3 flaky，串行 11 通过，扩展 suite 命中缓存。3 项窗口用例再次首跑超时、重试通过：新窗口加载目录、窗口列表数量、退出后关闭所有窗口；退出用例 8 秒后仍有 2 个窗口。未修改窗口逻辑或放宽超时，原因仍待单独定位。未单独运行 `pnpm e2ea`，不宣称覆盖完整回归套件。
 - **收尾检查**：`pnpm check` 通过，文档链接、敏感串、知识导航与 CLAUDE 大小护栏通过；主仓及 fork `git diff --check` 通过，codex 工作树无变更。
 
 本批只整理内部职责边界，无用户可见行为变化，已检查 `docs/user/`，无需同步。真实模型请求、生产网关、真实 SDK 历史复制及 fork 后 effort 继承仍未验证；不因本批结构整理声称前批窗口超时已修复。
@@ -140,7 +140,7 @@ SHA 记录当前 P2 起点；下表测试结果保留为**首批验收历史**�
 
 **门禁 `waitForProbeServiceable`（`packages/e2e-harness`）**：等一次 renderer→main 的**只读探测往返**能走通再开始计时。它**只是一次 ping**——减轻启动竞争，**不等于完整的 extension ready 信号，也不是性能修复 / 根治**；探测抛错原样上抛（不被吞成「未就绪」），悬着则在 poll 的 20s 上限失败。harness 补 4 条受控测试（成功不看 windows 值 / 真实 IPC 拒绝不被吞 / 关闭窗口不被吞 / 永不 resolve 有界，用假计时器避免真等 20s）。
 
-**窗口统计**（`specs/smoke.windows.spec.ts`，每轮 5 例）：
+**窗口统计**（`specs/window/windows.spec.ts`，每轮 5 例）：
 
 - 前 **27 轮 / 135 次执行**：**8 次首跑失败**（多为 retry 救回）、**1 次重试仍失败**（`round14` 的「Exit closes every window」，`toBe(0)` 实收 2、重试同形态）。
 - 随后 **18 轮 / 90 次执行**：**全绿**（采用的是**早期 catch-all 版本**的门禁）。
@@ -150,7 +150,7 @@ SHA 记录当前 P2 起点；下表测试结果保留为**首批验收历史**�
 ### 本轮主仓联合验收
 
 - `pnpm check:full`：**94/94 任务成功，77 个命中缓存**；常规 integration 为 35 通过 / 41 跳过，不替代上述显式启用的 46 项真实 dist / CLI 契约。
-- 定向 `pnpm e2e specs/smoke.windows.spec.ts specs/smoke.agents.spec.ts`：**6 通过**；`pnpm e2e:smoke`：**106 通过**。两次 E2E 均实际执行，构建可命中缓存。
+- 定向 `pnpm e2e specs/window/windows.spec.ts specs/agents/agents.spec.ts`：**6 通过**；`pnpm e2e:smoke`：**106 通过**。两次 E2E 均实际执行，构建可命中缓存。
 - 首次 `pnpm e2e`：**25/26 任务成功，19 个命中缓存**；core 并行 301 通过 / 3 跳过、串行 11 通过，Perforce 37 通过 / 1 失败。失败为 `swarmReview.spec.ts` 的 reload 后恢复 review 用例，首跑和重试均未在 5 秒内显示 `Review #1001`，现场停在 Loading。定向复现一次首跑失败、重试通过，随后默认预算单跑通过；另一次 CI 预算运行也通过。未做干净基线对比，不据此断言与本轮无关，亦未放宽超时或修改 Swarm 实现。
 - 第二次 `pnpm e2e`：**26/26 任务成功，24 个命中缓存**。实际重跑 core（并行 301 通过 / 3 跳过、串行 11 通过）与 Perforce（38 通过），无 flaky；TypeScript / Markdown / AI suite 沿用第一次通过的缓存。Swarm 重跑通过只说明本次恢复成功，具体时序根因仍未关闭。
 - 七个同族窗口 spec 的定向 `pnpm e2ea`：**14 通过 / 1 跳过**（并行 10 通过 / 1 跳过、串行 4 通过），实际执行；不是完整 `e2ea` 全量验收。Windows 专属用例仍需对应平台验证。
@@ -210,7 +210,7 @@ SHA 记录当前 P2 起点；下表测试结果保留为**首批验收历史**�
 **验证**：
 - vendor 定向：`session-anchor.test.ts` + `transcript-history.test.ts` 61 passed；rewind describe 14 passed；fork describe 11 passed；`typecheck` 与 `npm run check` 通过。
 - vendor 全量：2490 passed / 41 failed；失败均为既有 Windows 路径/快照（acp-agent 9 条在 HEAD 基线复现一致；permission-options / diff-patch / acp-scenarios 未被本批改动触碰）。
-- 父仓：`pnpm agent:build` 通过（dist 已用新源码重建）；`pnpm check` 通过（docs / sensitive / skills / knowledge / claude-md 护栏 + lint / typecheck + 按变更选测）；跨仓契约 `UNIVERSE_FORK_CONTRACT=1 pnpm --filter @universe-editor/editor test:integration acpForkContract` 全部通过（含真实 dist 的 `rewind_session` 未知 messageId 结构化错误腿）；定向 e2e `pnpm e2e specs/smoke.acpRewindForkEntrypoints.spec.ts` 3 例通过（`test-results/.last-run.json`：`status: passed`）。
+- 父仓：`pnpm agent:build` 通过（dist 已用新源码重建）；`pnpm check` 通过（docs / sensitive / skills / knowledge / claude-md 护栏 + lint / typecheck + 按变更选测）；跨仓契约 `UNIVERSE_FORK_CONTRACT=1 pnpm --filter @universe-editor/editor test:integration acpForkContract` 全部通过（含真实 dist 的 `rewind_session` 未知 messageId 结构化错误腿）；定向 e2e `pnpm e2e specs/agents/acpRewindForkEntrypoints.spec.ts` 3 例通过（`test-results/.last-run.json`：`status: passed`）。
 - 未执行：真实 CLI 手工重连回归（预览 / 确认 / 截断持久化 / 重开不回弹）——需真实用户会话与文件 checkpoint，留待用户环境验收。
 
 ## P2 第七批：取消停止后台任务与自主唤醒（修复）

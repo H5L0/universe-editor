@@ -38,7 +38,7 @@ Ctrl+Y → Monaco 重放编辑 → reconcile({isRedoing})：按变更文本找�
 
 - **只能用 `pushEditOperations`**：`model.applyEdits` 明确不进撤销栈（Monaco 类型注释写死），用它插入等于告诉用户"这个引用不算编辑"。`insert()` 在 group 外时前后各 `pushStackElement()`，与相邻键入隔成独立撤销元素；`beginUndoGroup`/`endUndoGroup` 用深度计数，整组只有两个边界——一次 drop 多个文件 = 一次 Ctrl+Z。**组内不得 `await`**（组是 model 状态，异步会让边界错位）。**不要带 `forceMoveMarkers`**：插入点正好落在既有药丸边缘时它会撑大该药丸的 range，下一次 `reconcile` 会把两枚药丸的文本一起删掉。
 - **undo 不能让 tracker 删文本**：Monaco 已经应用了逆编辑，`reconcile({isUndoing})` 只把 range 已漂移（塌缩）的药丸从 decoration 集合移除并记入 `suspended`，**绝不改 model**。否则会二次删除、把撤销变成乱码。
-- **redo 要按文本找回药丸**：redo 不会自动把塌缩的 decoration 扩回来。`reconcile({isRedoing})` 在 `e.changes` 的文本里搜索 `snapshot`（写回 model 后再用 `getValue().slice()` 校验），命中即在绝对偏移重建 decoration。**Monaco 会把相邻编辑压缩成一个 change**（`compressConsecutiveTextChanges`），所以一次多文件 drop 的 redo 变更文本是 `@a.txt @b.txt ` 整段——必须逐 snapshot 在文本内定位，不能整串相等比较（e2e `smoke.promptUndoRef.spec.ts` 的 R2 就是这个坑）。同一偏移有多个候选时**取最长 snapshot**（`@main.ts` 是 `@main.tsx` 的前缀，否则短标签会抢走长药丸）；坐标校验失败时把候选放回 suspended 留给后续 redo 步骤，别吞掉。`contentChanges` 按偏移降序、且偏移就是最终文本坐标，各 change 可独立处理。
+- **redo 要按文本找回药丸**：redo 不会自动把塌缩的 decoration 扩回来。`reconcile({isRedoing})` 在 `e.changes` 的文本里搜索 `snapshot`（写回 model 后再用 `getValue().slice()` 校验），命中即在绝对偏移重建 decoration。**Monaco 会把相邻编辑压缩成一个 change**（`compressConsecutiveTextChanges`），所以一次多文件 drop 的 redo 变更文本是 `@a.txt @b.txt ` 整段——必须逐 snapshot 在文本内定位，不能整串相等比较（e2e `agents/promptUndoRef.spec.ts` 的 R2 就是这个坑）。同一偏移有多个候选时**取最长 snapshot**（`@main.ts` 是 `@main.tsx` 的前缀，否则短标签会抢走长药丸）；坐标校验失败时把候选放回 suspended 留给后续 redo 步骤，别吞掉。`contentChanges` 按偏移降序、且偏移就是最终文本坐标，各 change 可独立处理。
 - **普通编辑清空 suspended**：新输入意味着 redo 分支已被丢弃，挂起的引用永远回不来；`insert()` 自己也要清（新插入同样关闭 redo，且 program 变更不经过 `reconcile`）。
 - **`setValue` 是硬重置**：`PromptMonacoEditor.setText` 用 `model.setValue`（清空撤销/重做 + 销毁全部 decoration），随后 `tracker.clear()` 并调 `onDidResetHistory`；值未变化时 `setText` 是 no-op，需要强制清历史（提交）用 `handle.clearHistory()`（同样 `setValue` + 通知）。图片撤销栈也据此重置（见 [cases-prompt-images.md](cases-prompt-images.md)），两类历史都按 `alternativeVersionId` 对齐，版本来源被丢弃后不能再消费。
 
@@ -84,7 +84,7 @@ Ctrl+Y → Monaco 重放编辑 → reconcile({isRedoing})：按变更文本找�
 
 - 纯逻辑（`promptRef.test.ts`，renderer-node）：`extractActiveToken` / `composeRefBlock` 各 kind / `composePromptBlocksFromRefs` range 切片 + 含空格 label。
 - 追踪（`promptRefTracker.test.tsx`，renderer-dom）：`monaco-editor` alias 到 `test-stubs/monaco-editor.ts`——该 stub **已模拟 decoration range 迁移 + forceMoveMarkers 语义**（`shiftOffset` 的 `force` 参数 + `applyEdits` 透传 `forceMoveMarkers`），`pushEditOperations` 与 `applyEdits` 共用内部 `applyEditList` 但**不互相调用**（spy `applyEdits` 必须只看到真正的不可撤销写入）。加"边界打字/追加空格是否保留药丸"这类回归务必确认 stub 忠实模拟了对应标志，否则假绿（坑②当初就是 stub 漏了 forceMoveMarkers）。
-- 撤销语义（e2e `smoke.promptUndoRef.spec.ts`）：真实 Monaco 的撤销栈/decoration 塌缩**不在 stub 里伪造**（stub 无 undo 栈）；单测只用手工模拟的编辑 + `reconcile({isUndoing/isRedoing})` 验证挂起/重建契约，真实按键路径由 e2e 兜底：R1 单文件、R2 多文件一次撤销/重做、R3 先键入后 drop 的两步撤销、I4 纯文本回归。
+- 撤销语义（e2e `agents/promptUndoRef.spec.ts`）：真实 Monaco 的撤销栈/decoration 塌缩**不在 stub 里伪造**（stub 无 undo 栈）；单测只用手工模拟的编辑 + `reconcile({isUndoing/isRedoing})` 验证挂起/重建契约，真实按键路径由 e2e 兜底：R1 单文件、R2 多文件一次撤销/重做、R3 先键入后 drop 的两步撤销、I4 纯文本回归。
 - UI（`PromptInput.test.tsx`，renderer-dom）：stub 的 `editor.create` 挂真 `<textarea data-testid="acp-prompt-input">` 桥接假 model；断言提交 payload 读 `sendPrompt` 第 2 参 `refs`（`refs[0].ref` `toMatchObject`）。
 
 ### 参考坐标

@@ -52,4 +52,4 @@
 
 `globalThis.__E2E_MAIN__.backgroundMode`（`isActive` / `show` / `exit` / `hiddenWindowIds`）在
 `index.ts` 安装，无窗口时也可用 `electronApp.evaluate` 断言。用例见
-`apps/editor/e2e/specs/mobile.backgroundMode.spec.ts`（@p1）。
+`apps/editor/e2e/specs/mobile/backgroundMode.spec.ts`（@p1）。

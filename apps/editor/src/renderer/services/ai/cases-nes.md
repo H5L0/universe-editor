@@ -136,7 +136,7 @@ schema 在 `contributions/InlineCompletionConfigurationContribution.ts`（与 9 
 
 ## e2e 与探针细节
 
-e2e（`apps/editor/e2e/specs/smoke.nes.spec.ts`，@p1）覆盖：jump 命令已注册 + **`installFakeInlineEdit(3,3,'LINE THREE')`（光标在 line1，edit 在 line3）→ 触发 → 轮询 `getContextKey('inlineEditIsVisible')` 为 true（证明 Monaco 原生渲染）→ `getActiveInlineEditText()` 读出文本 → runCommand jump 使光标到 line3 → runCommand commit → 断言整行替换生效**。
+e2e（`apps/editor/e2e/specs/ai/nes.spec.ts`，@p1）覆盖：jump 命令已注册 + **`installFakeInlineEdit(3,3,'LINE THREE')`（光标在 line1，edit 在 line3）→ 触发 → 轮询 `getContextKey('inlineEditIsVisible')` 为 true（证明 Monaco 原生渲染）→ `getActiveInlineEditText()` 读出文本 → runCommand jump 使光标到 line3 → runCommand commit → 断言整行替换生效**。
 
 探针（`renderer/e2e/probe.ts`，签名在 `shared/e2e/contract.ts`）：`installFakeInlineEdit(startLine, endLine, text)`（在活跃 Monaco 注册返回 `isInlineEdit:true` 整行替换的假 provider，**仅当 `context.includeInlineEdits===true` 才出**，绕开 AI）、`getActiveInlineEditText()`（读 `inlineEditState.inlineEdit.edit.text`）。
 
@@ -160,5 +160,5 @@ e2e（`apps/editor/e2e/specs/smoke.nes.spec.ts`，@p1）覆盖：jump 命令已�
 配置 / DI / 测试基建：
 - `apps/editor/src/renderer/contributions/InlineCompletionConfigurationContribution.ts` —— 7 个 `ai.nes.*` schema
 - `apps/editor/src/renderer/main.tsx` —— `RecentEditsTracker` DI（在 service 之前）
-- `apps/editor/src/shared/e2e/contract.ts` + `renderer/e2e/probe.ts` + `e2e/specs/smoke.nes.spec.ts` —— e2e 与探针
+- `apps/editor/src/shared/e2e/contract.ts` + `renderer/e2e/probe.ts` + `e2e/specs/ai/nes.spec.ts` —— e2e 与探针
 - `apps/editor/test-stubs/monaco-editor.ts` —— happy-dom monaco stub（`onDidChangeContent` 传 `{changes:[]}`）

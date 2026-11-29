@@ -45,7 +45,7 @@ TypeScript 语言能力的内置插件（VSCode「选项 B」形态）：插件�
 - `services/extensions/HostConnection.ts` + `ExtensionHostClientService.ts` —— trusted host 连接：languages/documents extHost 代理 + `MainThreadLanguages` 注册。
 - `workbench/editor/monaco/MonacoLoader.ts` —— `disableLanguageDiagnostics()` 关 Monaco 自带 ts-worker 防双注册。加新 provider 类型且 E2E 探针要读 registry 时补 `readonly xxxProvider` 字段。
 - `actions/gotoLocationActions.ts` —— F12/Shift+F12 等导航命令（workbench，靠 provider 已注册即可工作；`register-monaco-command` skill）。
-- `shared/e2e/contract.ts` + `renderer/e2e/probe.ts` —— 语言特性 `getXxxDebug(uri,…)` 探针直调 provider 演练全链路；加 provider 照抄 probe + `smoke.tsXxx.spec.ts`（@p1@regression，真起 tsserver）。**改 probe 后 e2e 跑打包产物，须先 `pnpm build`**。
+- `shared/e2e/contract.ts` + `renderer/e2e/probe.ts` —— 语言特性 `getXxxDebug(uri,…)` 探针直调 provider 演练全链路；加 provider 照抄 probe + `tsXxx.spec.ts`（@p1@regression，真起 tsserver）。**改 probe 后 e2e 跑打包产物，须先 `pnpm build`**。
 
 ### 主进程（唯一 Electron 耦合）`apps/editor/src/main/`
 - `services/extensionHost/tsServerPaths.ts` —— `resolveTsServerSpec(preference, workspaceRoot?)` → `{kind:'tsls'|'native',…}`；preference 链：`UNIVERSE_TSGO_BIN` > `UNIVERSE_TS_SERVER` env > 工作区 `.universe-editor/settings.json` > `.vscode/settings.json` > 用户 `<configDir>/settings.json` > default，每次 spawn 重读、JSONC 解析。dev 下 native 来自 devDep `@typescript/native-preview`（pnpm 先 realpath 再 createRequire）；packaged 用 `runtime-resources.mjs` stage 到 `resources/tsgo/`。
@@ -55,7 +55,7 @@ TypeScript 语言能力的内置插件（VSCode「选项 B」形态）：插件�
 ### tsgo（Go native LSP，实验性）
 - **用法**：默认 tsls（`DEFAULT_TS_SERVER_IMPLEMENTATION` 是 main 回退与 renderer schema default 的同一事实源）；`js/ts.experimental.useTsgo` 由 **main 直读**（spawn 时 renderer ConfigurationService 不存在），分层同上，改配置 reload 生效；`UNIVERSE_TS_SERVER=native|tsls` 覆盖全部层、`UNIVERSE_TSGO_BIN` 最高优先。每次 spawn 打 `[tsServer] kind=… source=…`（source ∈ binary-env/env/workspace/vscode-workspace/user/default），排查「配置没生效」先看这行。探针 `lspParityProbe.mjs` 可脱离 app 对比两 server。
 - **实现**：LspClient 吃 `TsServerSpec`；native 直接 spawn `--lsp --stdio`（无 ELECTRON_RUN_AS_NODE、无 initializationOptions.tsserver、无孤儿 tsserver）。
-- **状态栏**：启动转圈，ready 后常驻 `$(bracket)`（error `$(error)`；不用 `$(pulse)`——与性能警告撞图标）；文案纯函数 `src/statusIndicator.ts`；e2e `smoke.tsStatusBar.spec.ts`。
+- **状态栏**：启动转圈，ready 后常驻 `$(bracket)`（error `$(error)`；不用 `$(pulse)`——与性能警告撞图标）；文案纯函数 `src/statusIndicator.ts`；e2e `apps/editor/e2e/specs/extensions/tsStatusBar.spec.ts`。
 - **实测缺口及处置**：① 诊断走 LSP 3.17 **pull**——已实现（`textDocument.diagnostic` capability + 400ms debounce + `_connGeneration` 防陈旧；push 恒空数组属正常）。② CodeLens resolve 的 command 为空——已实现（客户端用 lens.data.uri+range 发 `textDocument/references` 合成 `editor.action.showReferences`，`commandToMonaco` 零改动）。③ 无项目加载 progress——by design 不修（2s grace 兜底）。④ **自动 @types 包含与 reference lib 互相破坏**（上游 typescript-go bug）：含 reference 链的 lib → 自动包含整体失效；叶子 lib → 入口 `/// <reference lib>` 被丢（TS2318 满屏）。**workaround：tsconfig 显式写全 `types`**。另 tsgo checker 与 tsc 仍有实现差异，属上游未对齐。
 
 ### 边界（别误伤）

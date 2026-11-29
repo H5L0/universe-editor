@@ -3,7 +3,7 @@
  *  hit a transient EPERM while the target is held open (AV scan, a concurrent
  *  manifest read from the host rescan that a setEnablement itself triggers).
  *  Guards the retry so the write survives a short-lived lock instead of
- *  surfacing EPERM to the caller (seen live in smoke.extensions e2e).
+ *  surfacing EPERM to the caller (seen live in extensions/extensions e2e).
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'

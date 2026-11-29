@@ -58,5 +58,5 @@
 ```bash
 cd apps/editor && pnpm vitest run --project renderer-node src/renderer/services/editor/__tests__/openPreviewInGroup.test.ts \
   src/renderer/services/editor/__tests__/ClosedEditorsService.test.ts
-pnpm e2e specs/smoke.imageEditor.spec.ts specs/smoke.htmlPreview.spec.ts
+pnpm e2e specs/editor/imageEditor.spec.ts specs/preview/htmlPreview.spec.ts
 ```

@@ -93,7 +93,7 @@ Finder 读的文件粘贴类型（XML plist 数组）。**best-effort**：仓库
 ## 测试与取证
 
 - 单测（`__tests__/`）：`fileClipboardMainService.test.ts` 用 **fake backend** 测所有权模型（signature 匹配/不匹配/宽限期/clear 条件/过期写入）；三个 backend 的测试测纯函数（encode/parse payload、BOM 脚本生成、plist 转义）。**Electron `clipboard` 模块在单测环境不存在**——backend 里对它的一切调用只能靠真机/e2e 验证。
-- e2e：`apps/editor/e2e/specs/smoke.fileClipboard.spec.ts`（@p1 且 **@serial**——每个用例都写 OS 剪贴板这个全局资源，并行 worker 的写入会在宽限期后互相触发所有权误判；最后一条用例从 main 直接注入 gnome 格式测 `source: 'os'` 路径）、`remote.fileClipboard.spec.ts`（@regression，`UNIVERSE_REMOTE_SERVER_CMD` 直连模式，测跨 provider 粘贴走 `copyAcrossProviders`）。「别的应用覆盖我们的剪贴板 → 快照降级 os」这条路径 e2e 无法可靠制造所有权竞争，由单测覆盖。
+- e2e：`apps/editor/e2e/specs/explorer/fileClipboard.spec.ts`（@p1 且 **@serial**——每个用例都写 OS 剪贴板这个全局资源，并行 worker 的写入会在宽限期后互相触发所有权误判；最后一条用例从 main 直接注入 gnome 格式测 `source: 'os'` 路径）、`remote/fileClipboard.spec.ts`（@regression，`UNIVERSE_REMOTE_SERVER_CMD` 直连模式，测跨 provider 粘贴走 `copyAcrossProviders`）。「别的应用覆盖我们的剪贴板 → 快照降级 os」这条路径 e2e 无法可靠制造所有权竞争，由单测覆盖。
 
 ## 关键参考路径
 

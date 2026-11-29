@@ -35,4 +35,4 @@ renderer 编辑器运行时的家：`EditorInput` 家族（本目录 27 个 `*In
 
 ## 测试
 
-`__tests__/` 与各子域同名；`renderer-node` project 默认收 `.test.ts`，依赖 DOM/Monaco 的进 `renderer-dom`（`vitest.config.ts` 的 `rendererDomTests` 名单，忘了加 fail loud）。e2e：`smoke.imageEditor`、`smoke.htmlPreview`、`smoke.explorerOpenPreview`、`smoke.editorGroupSwitch`。
+`__tests__/` 与各子域同名；`renderer-node` project 默认收 `.test.ts`，依赖 DOM/Monaco 的进 `renderer-dom`（`vitest.config.ts` 的 `rendererDomTests` 名单，忘了加 fail loud）。e2e：`editor/imageEditor`、`preview/htmlPreview`、`explorer/explorerOpenPreview`、`editor/editorGroupSwitch`。

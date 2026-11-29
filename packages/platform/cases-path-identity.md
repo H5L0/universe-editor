@@ -29,5 +29,5 @@
 
 ```bash
 pnpm --filter @universe-editor/platform test
-pnpm e2e specs/smoke.quickAccess.spec.ts
+pnpm e2e specs/search/quickAccess.spec.ts
 ```

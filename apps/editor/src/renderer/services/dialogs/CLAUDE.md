@@ -115,4 +115,4 @@ pnpm --filter @universe-editor/editor e2eg "simple file dialog"
 - `main/services/files/fileSystemMainService.ts` —— extends FileService；盘符探测在 node-services，远端经 RemoteFileSystemProvider 转发
 - `packages/platform/src/workbench/quickInputService.ts` —— IQuickPick 接口；`services/quickInput/QuickInputService.ts` —— 实现
 - `packages/workbench-ui/src/feedback/quickInput/{quickInputViewModel.ts,QuickInputPanel.tsx,QuickInput.module.css}`
-- e2e：`apps/editor/e2e/specs/smoke.simpleFileDialog.spec.ts`
+- e2e：`apps/editor/e2e/specs/workbench/simpleFileDialog.spec.ts`

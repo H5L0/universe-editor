@@ -35,7 +35,7 @@ pnpm install --frozen-lockfile
 # 4) Playwright 系统依赖（libnss3/libgtk 等；内部走 sudo 装 apt 包，与 CI 同款）
 pnpm --filter @universe-editor/editor exec playwright install-deps
 
-# 5) Playwright 浏览器二进制（install-deps 只装系统库；mobile.gateway.spec.ts 的
+# 5) Playwright 浏览器二进制（install-deps 只装系统库；mobile/gateway.spec.ts 的
 #    chromium.launch() 需要真实浏览器。只装 headless shell：该 spec 始终 headless）
 pnpm --filter @universe-editor/editor exec playwright install --only-shell chromium
 
@@ -73,7 +73,7 @@ bash scripts/wsl/bootstrap.sh
 
 headless Linux（无 `DISPLAY`，如未启用 WSLg 的 WSL2、远程服务器/容器）已无需手动 `xvfb-run` 包裹——e2e-harness 的 globalSetup 会自动启动 Xvfb 离屏运行（见上「自动预检与自动 Xvfb」）。直接跑根级脚本即可：
 
-> **不要裸跑 `playwright test`**（含 `npx` / `pnpm exec` / `pnpm dlx` 形式）：Playwright 只在 cwd 找 `playwright.config.*`，找不到就用内置默认配置——globalSetup 不跑，离屏 Xvfb、tag 过滤、Linux 预检、构建守卫**全部失效**。WSLg 下这意味着 `DISPLAY=:0` 直通，每个 Electron 窗口都弹到 Windows 桌面（`apps/editor/` 下有一份转发 config 兜底，其它目录没有）。一律走 `pnpm e2e`（位置参数可给多个 spec：`pnpm e2e specs/a.spec.ts specs/b.spec.ts`），含 `@regression` 用 `pnpm e2ea ...`。harness 会在 `electron.launch` 之前拦下这类启动并报出正确命令（`UNIVERSE_E2E_SHOW=1` 可显式放行真实窗口）。
+> **不要裸跑 `playwright test`**（含 `npx` / `pnpm exec` / `pnpm dlx` 形式）：Playwright 只在 cwd 找 `playwright.config.*`，找不到就用内置默认配置——globalSetup 不跑，离屏 Xvfb、tag 过滤、Linux 预检、构建守卫**全部失效**。WSLg 下这意味着 `DISPLAY=:0` 直通，每个 Electron 窗口都弹到 Windows 桌面（`apps/editor/` 下有一份转发 config 兜底，其它目录没有）。一律走 `pnpm e2e`（位置参数可给多个文件或领域目录：`pnpm e2e specs/vim specs/remote/acp.spec.ts`），含 `@regression` 用 `pnpm e2ea ...`。harness 会在 `electron.launch` 之前拦下这类启动并报出正确命令（`UNIVERSE_E2E_SHOW=1` 可显式放行真实窗口）。
 
 ```bash
 cd ~/universe-editor
@@ -85,7 +85,7 @@ pnpm e2e:smoke
 pnpm e2e
 
 # 定向 core spec
-pnpm e2e specs/smoke.foo.spec.ts
+pnpm e2e specs/vim                   # 只跑某领域目录（也可给单个 spec 文件）
 
 # 自由 grep 调试（能选中任意 tag）
 pnpm --filter @universe-editor/editor e2eg "<用例标题>"
@@ -152,7 +152,7 @@ agent 在非交互 shell 里跑 e2e 时，预检不会动系统（无 TTY、非 
 
 WSL 无法覆盖的部分，agent 不应在此尝试：
 
-- Windows-only 用例（`smoke.update.spec.ts`、`smoke.windowCloseFolderLock.spec.ts`）在 WSL 下 `test.skip`，涉及这两块改动仍需回 Windows 验证。
+- Windows-only 用例（`workbench/update.spec.ts`、`window/windowCloseFolderLock.spec.ts`）在 WSL 下 `test.skip`，涉及这两块改动仍需回 Windows 验证。
 - `package:win` 打包、需要真实 Windows 桌面（Defender、安装器）的验证，回 Windows 或交给 CI 的 `package-windows` job。
 - 视觉基线更新在 WSL 里天然正确（见「局限」），但需要真实 Windows 桌面的 UI 走查仍回 Windows。
 
@@ -197,7 +197,7 @@ export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
 
 ## 局限
 
-- 两个 Windows-only 用例在 WSL 下 `test.skip`、不执行：`smoke.update.spec.ts`（自动更新）、`smoke.windowCloseFolderLock.spec.ts`（目录删除锁）。涉及这两块改动仍需回 Windows 验证。
+- 两个 Windows-only 用例在 WSL 下 `test.skip`、不执行：`workbench/update.spec.ts`（自动更新）、`window/windowCloseFolderLock.spec.ts`（目录删除锁）。涉及这两块改动仍需回 Windows 验证。
 - 视觉基线是 Linux-only（跨平台 fonts/antialiasing 差异），在 WSL 里更新基线天然正确，流程见 [`apps/editor/e2e/baselines/README.md`](../../apps/editor/e2e/baselines/README.md)。
 - 原生模块（`@parcel/watcher`、`@lydell/node-pty`、`@vscode/ripgrep`）均有 Linux prebuild；`@vscode/windows-process-tree` 无 Linux prebuild 且 install 脚本是 node-gyp rebuild，安装期由根 `.pnpmfile.cjs` 的 updateConfig 钩子在非 win32 平台把该包从构建放行改为跳过构建（因此无需 build-essential），运行时由懒加载 + `process.platform === 'win32'` 守卫隔离。
 

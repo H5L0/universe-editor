@@ -33,7 +33,7 @@ pnpm --filter @universe-editor/editor e2eg "drives an editing tour"
 
 ### 2. 真实文件夹采集（用户指定目录）
 
-`smoke.interactionPerfCollect.spec.ts`（@perf）把同一套 tour 跑在**用户指定的真实文件夹**上（watcher/文件索引/搜索宽度都是真实负载）：
+`diagnostics/interactionPerfCollect.spec.ts`（@perf）把同一套 tour 跑在**用户指定的真实文件夹**上（watcher/文件索引/搜索宽度都是真实负载）：
 
 ```bash
 # Windows bash / POSIX 通用（pnpm script 内已 cross-env）
@@ -92,8 +92,8 @@ const { profile } = await session.send('Profiler.stop')   // 写盘后离线分�
 
 ## 参考文件
 
-- `apps/editor/e2e/specs/smoke.interactionPerfReport.spec.ts` — seeded 基线 tour
-- `apps/editor/e2e/specs/smoke.interactionPerfCollect.spec.ts` — 真实文件夹采集（env 驱动）
+- `apps/editor/e2e/specs/diagnostics/interactionPerfReport.spec.ts` — seeded 基线 tour
+- `apps/editor/e2e/specs/diagnostics/interactionPerfCollect.spec.ts` — 真实文件夹采集（env 驱动）
 - `apps/editor/src/renderer/services/performance/InteractionPerfService.ts` — 采集层（阈值/slowest 上限/归因组装）
 - `apps/editor/src/renderer/services/performance/perfPhases.ts` — `recordPerfPhase`
 - `apps/editor/src/renderer/e2e/probe.ts` — `getInteractionPerfSummary` / `updateConfigValue` 探针

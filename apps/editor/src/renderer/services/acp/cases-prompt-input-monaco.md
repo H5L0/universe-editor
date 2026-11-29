@@ -11,7 +11,7 @@
 - 第一层解（pills 坑③ 已记）：`PromptEditorHandle` 的命令式方法用 `runProgrammatic` 计数器包裹，`onChange` 带第三参 `source: 'user' | 'program'`；`program` 时只 mirror text/caret、**跳过所有用户输入副作用**（history 关闭、`@@`/`@#` 触发、popover dismiss）。
 - **第二层解（计数器仍不够，必须再带 `kind`）**：真 Monaco 在 programmatic `setText`/`setPosition` 结算**之后**会**异步**再补发一个 `onDidChangeCursorPosition`，此时计数器已归零 → 该事件被判成 `source:'user'`，内容却没变（只是光标 settle）。历史弹窗打开后正是这个杂散事件触发 `setHistoryOpen(false)`——症状 = 按 ↑ 文本跳到上一条但**弹窗一闪即消**。
 - 解法：`onChange` 加第四参 `kind: 'content' | 'cursor'`（`onDidChangeModelContent`→content，`onDidChangeCursorPosition`→cursor）；host 侧 `kind === 'cursor'` 时只 `setCaret`、**跳过所有内容相关副作用**。
-- 测试纪律：单测 stub 的光标事件是**同步**发的（落在 `runProgrammatic` 内）→ 假绿；复现必须走真 e2e（键盘输入 → Enter 真提交 push 历史 → 真 ArrowUp 走全局键盘路由；`sendAcpPrompt` 探针直调 `sendPrompt` 绕过 submit，**不会 push 历史**）。回归：`smoke.agentsPromptHistory.spec.ts` + `PromptInput.test.tsx` 的 `keeps the history popover open when a bare cursor move fires`（stub 的 keyup→cursor 事件锁死此坑）。
+- 测试纪律：单测 stub 的光标事件是**同步**发的（落在 `runProgrammatic` 内）→ 假绿；复现必须走真 e2e（键盘输入 → Enter 真提交 push 历史 → 真 ArrowUp 走全局键盘路由；`sendAcpPrompt` 探针直调 `sendPrompt` 绕过 submit，**不会 push 历史**）。回归：`agents/agentsPromptHistory.spec.ts` + `PromptInput.test.tsx` 的 `keeps the history popover open when a bare cursor move fires`（stub 的 keyup→cursor 事件锁死此坑）。
 
 ## 硬重置点与唯一可撤销整段替换
 
@@ -40,7 +40,7 @@
 - 旧实现用 `ed.addCommand(m.KeyCode.Enter, …)` 绑提交：standalone Monaco 的 `addCommand` 注册在**共享的 StandaloneKeybindingService**、**没有编辑器作用域**——打开/恢复一个 session editor 后，**所有** Monaco 编辑器的 Enter 都被吞。
 - 现象鉴别：`.md` 免疫是**假象**——`markdown.editing.onEnter`（weight 300）在全局键位分发器层先认领 Enter；`.ts` 依赖 Monaco 默认 Enter 才被劫持。
 - 修法：Enter 处理挪到编辑器自己 DOM 节点上**作用域化的 capture keydown**（与既有 ArrowUp/Tab 处理同址：`dom = ed.getContainerDomNode()` + `addEventListener('keydown', h, true)`）；`onEnter` 返回 false 时**不 preventDefault**，自然落到 Monaco 原生 Enter 插入换行（旧代码显式 `trigger type \n`，新代码靠 fall-through）。
-- 守护 e2e `apps/editor/e2e/specs/smoke.agentsPromptEnterLeak.spec.ts`（@p1/@regression）：开 .ts 按 Enter → 开 session editor → 切回 .ts 断言 Enter 仍插换行；已验证旧代码下该 spec 正确失败。
+- 守护 e2e `apps/editor/e2e/specs/agents/agentsPromptEnterLeak.spec.ts`（@p1/@regression）：开 .ts 按 Enter → 开 session editor → 切回 .ts 断言 Enter 仍插换行；已验证旧代码下该 spec 正确失败。
 - 与全局分发器的配合：本输入框的「可编辑目标保留」（裸字符 / Delete / Backspace）靠专用 key `acpPromptInputFocused`（**不是** `editorTextFocus`），seed 与焦点桥接见 [docs/development/monaco-embedding.md](../../../../../../docs/development/monaco-embedding.md)「嵌入实例的焦点桥接」。
 
 ## Vim 模式

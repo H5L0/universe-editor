@@ -60,6 +60,6 @@
 
 ## 验证
 
-- 手势只有**真实按键** e2e 守得住：`apps/editor/e2e/specs/smoke.sessionSwitcherQuickNavigate.spec.ts`。
-- `Alt+C` 的两条真实路径：`smoke.commandPaletteItemButtons.spec.ts`（鼠标 × / 键盘 Alt+C 参数化）与 `smoke.quickOpenRecentTargets.spec.ts`（视图行无操作；解锁后关闭非脏编辑器且列表保持打开）。
+- 手势只有**真实按键** e2e 守得住：`apps/editor/e2e/specs/agents/sessionSwitcherQuickNavigate.spec.ts`。
+- `Alt+C` 的两条真实路径：`search/commandPaletteItemButtons.spec.ts`（鼠标 × / 键盘 Alt+C 参数化）与 `search/quickOpenRecentTargets.spec.ts`（视图行无操作；解锁后关闭非脏编辑器且列表保持打开）。
 - 面板侧由 `packages/workbench-ui/src/__tests__/QuickInput.test.tsx` 的 `quick navigate locked mode` describe 覆盖。

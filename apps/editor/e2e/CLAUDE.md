@@ -10,8 +10,8 @@ Playwright + `_electron` 冒烟栈。跑的是 `out/` 打包产物，通过 `win
 
 ```
 fixtures/     两套 Electron 启动 fixture 的薄 shim + 扩展专属 fixture(perforce/swarm)
-pages/        WorkbenchPO 薄 shim + vimHelpers(Vim 驱动)
-specs/        smoke.*.spec.ts(+ 1 个 visual.*.spec.ts)
+pages/        共享 PO 薄 shim(WorkbenchPO/vimHelpers) + 辅助 helper(如 auxiliaryWindow/mobileGateway)
+specs/        按领域的 spec 子目录(见下)，文件名不带 smoke. 前缀
 baselines/    视觉回归基线截图(仅 Linux CI 生成，勿在本机更新)
 test-results/ 运行产物(trace/video/screenshot)，勿提交
 playwright.config.ts  timeout/retries/workers(CI vs 本地分流)
@@ -20,6 +20,32 @@ playwright.config.ts  timeout/retries/workers(CI vs 本地分流)
 **基座已抽包**：通用 driver（fixture 工厂 + 6 个 PO + `expectNoLeaks`/`evaluateWhenRestored`）在 `packages/e2e-harness`；探针类型契约在零依赖包 `packages/e2e-contract`（单一事实源）。本目录的 `fixtures/electronApp.ts`、`fixtures/sharedApp.ts`、`pages/WorkbenchPO.ts` 只是把 harness 工厂**绑定到本 app 的 `out/` 产物路径**的薄 shim。改通用 driver → 改 harness；改探针接口 → 改 e2e-contract（`src/shared/e2e/contract.ts` 是它的 re-export barrel）。
 
 **本目录只放核心 spec**：扩展专属 e2e 已迁到 `extensions/<ext>/e2e/`（perforce/markdown/typescript/ai/numbered-bookmarks）。**归属判据：这个测试断言的行为，随该扩展一起删掉就消失吗？是 → 归扩展。**
+
+**spec 按领域分子目录**（跨领域共享的 helper 放 `pages/`，拿不准放 `workbench/`）：
+
+| 目录 | 收什么 |
+|---|---|
+| `agents/` | ACP 会话、agent 面板、prompt、timeline、MCP |
+| `ai/` | AI 设置、内联补全、NES、AI Debug |
+| `diagnostics/` | 启动/交互性能、内存、泄漏、日志、进程生命周期 |
+| `editor/` | 编辑器主体、diff、untitled、peek、历史/恢复、文档同步、图片编辑器 |
+| `explorer/` | 资源管理器、文件剪贴板、reveal、拖放 |
+| `extensions/` | 扩展装卸/市场/受信视图/语言模式/TextMate/TS 状态栏 |
+| `mobile/` | 移动端网关、后台模式、投递、草稿同步 |
+| `outline/` | 大纲、面包屑、JSON outline |
+| `output/` | 输出面板 |
+| `preview/` | markdown/mermaid/html/pdf/webview 预览 |
+| `remote/` | 远程 daemon、远程文件/搜索/扩展/agent |
+| `scm/` | git、dirty-diff、git graph |
+| `search/` | Quick Open、全局搜索、命令面板、open targets（侧组/辅助窗口打开） |
+| `settings/` | 设置、键位编辑器、主题/图标主题 |
+| `terminal/` | 终端面板、链接、shell 键位 |
+| `triggers/` | 触发器管理器与远程触发器 |
+| `vim/` | Vim 模式分发与键位 |
+| `window/` | 多窗口、辅助编辑器窗口、窗口生命周期 |
+| `workbench/` | 布局、侧栏/面板、状态栏、titlebar、visual 基线等横切 |
+
+**文件名不承载优先级**：不再加 `smoke.`/`remote.` 前缀，`@p0`/`@p1`/`@regression` 等只靠用例标题里的 tag。
 
 ## 最小扩展集启动（P2 基线）
 
@@ -69,7 +95,7 @@ tag 打在**用例级** `test('... @p0')` 标题末尾（`@regression` 尤其单
 
 **约定：`@p0` 不与 `@serial`/`@flaky`/`@perf`/`@visual` 同标**——`e2e:smoke` 是「可并行主路径冒烟」，同标会被 INVERT 排除，等于白标。
 
-**何时打 `@serial`**：用例独占**跨 worker 的全局资源**（当前仅 OS 剪贴板：smoke.acpPasteImage / smoke.agentsMcpDraft 的粘贴图片用例）。**不要再因「打开 workspace」打 @serial**（watcher 已移入 UtilityProcess，根因已修）。
+**何时打 `@serial`**：用例独占**跨 worker 的全局资源**（当前仅 OS 剪贴板：agents/acpPasteImage / agents/agentsMcpDraft 的粘贴图片用例）。**不要再因「打开 workspace」打 @serial**（watcher 已移入 UtilityProcess，根因已修）。
 
 > **坑：裸 `playwright test --grep "<标题>"` 报 `No tests found`**：config 默认 `grepInvert`（排除 @visual/@flaky/@perf/@serial/@regression）与 `--grep` **取交集**，目标用例带这些 tag 就被过滤空。调试用 `pnpm e2eg "<标题>"`（`UNIVERSE_E2E_NO_TAG_FILTER=1`，能选中任意 tag；**直接跟标题，别加 `--`**）；或前缀 `UNIVERSE_E2E_ONLY_TAG=@regression` 再 `--grep`。
 
@@ -105,7 +131,7 @@ pnpm --filter @universe-editor/editor test:visual    # 视觉基线（仅 Linux 
 
 **退出码可信**：入口要求 reporter 的完成哨兵（`UNIVERSE_E2E_RESULT_FILE`）：退出码 0 但无哨兵或被信号杀 → 非零并打印原因（`classifyChildResult`）。
 
-**改了扩展代码要跑单个 suite？** 首选 `pnpm e2e:ext <包>`（走 turbo `e2e` task，结果也进缓存）；裸 `pnpm --filter <ext> e2e` 也安全，已前置 `ensure-e2e-build.mjs`（见踩坑）。core 套件的 `core*App` fixture 从各扩展 `dist` 读产物。
+**改了扩展代码要跑单个 suite？** 首选 `pnpm e2e:ext <包>`（走 turbo `e2e` task，结果也进缓存）；裸 `pnpm --filter <ext> e2e` 也安全，已前置 `ensure-e2e-build.mjs`（见 cases-pitfalls.md）。core 套件的 `core*App` fixture 从各扩展 `dist` 读产物。
 
 **CI affected**：PR 用 turbo affected（`--filter=...[origin/main]`）只跑受影响 suite；改 `platform`/`e2e-harness` → 依赖传递触发全量兜底；main/nightly 无条件全量。CI 的 core e2e job 直接调 playwright（带 `-c e2e/playwright.config.ts`；前面有独立 `pnpm build` step）。
 
@@ -124,18 +150,4 @@ pnpm --filter @universe-editor/editor test:visual    # 视觉基线（仅 Linux 
 
 ## 踩坑（本目录高频）
 
-> 排查「CI 偶发挂、本地稳过」的 flaky 有专门 skill **`fix-ci-e2e-flake`**——它的案例库是 flaky 知识的单一事实源。遇到 flaky 先查它。
-
-- **E2E 默认静默不抢焦点**：`isE2E` 时主进程窗口 `showInactive()`、其余 `focus()` 降级（`UNIVERSE_E2E_SHOW=1` 恢复完整 show/focus）。
-- **驱动焦点前先等启动焦点落定**：启动焦点恢复晚于 `waitForRestored()`，要补 `await workbench.waitForBootstrapFocusSettled()`，否则中途抢焦点、用例偶发失败且像回归（先例 `smoke.outputFind`）；断言“焦点到位”用 `focusedView`，别只看 `editorFocus`。
-- **core suite 是用例级并行（`fullyParallel`）**：同一 spec 文件里的用例可能被拆到不同 worker 同时跑，**文件内用例不得共享可变资源**（module 级固定端口/路径/beforeAll 服务）——确需共享的文件加 `test.describe.configure({ mode: 'default' })` 退回文件内串行（先例 `smoke.update.spec.ts`）。扩展 suite 仍是文件级调度（每用例冷启一个 Electron）；机制见 `playwrightConfig.ts` 的 `fullyParallel` 注释。
-- **产物 build 已自动兜底**：`pnpm e2e` / `pnpm --filter <ext> e2e` 前置 `scripts/e2e/ensure-e2e-build.mjs`。裸 `playwright test` 不跑守卫与 globalSetup（WSL 下弹窗）——一律走 `pnpm e2e`。
-- **异步 ACP 会话**：`sendAcpPrompt` 的 await 只表示**派发**完成、不等渲染——依赖 timeline 高度/滚动的断言前先 `expect.poll` 等落地（skill `fix-ci-e2e-flake` 案例 15/34/41/100）。
-- **可见性别用 `toBeVisible()`**：Allotment.Pane 用 CSS visibility 隐藏后代，DOM 可见性会误判。走 ContextKey + `expect.poll`。
-- **长任务命令 fire-and-forget**：`showCommands` 之类内部 await 用户输入的命令必须 `void window.__E2E__!.runCommand(id)`，否则死锁。
-- **终端 spec 别拿回显当 shell 输出**：`terminalInput` 的行由内核 tty 立即回显，缓冲区含某段文本 ≠ shell 执行过；定位锚行首（案例 87）。
-- **比对临时目录路径走 platform helper**：`relativePathUnder` / `arePathsEqual`，别手搓 `replace(/\\/g,'/')`+`toLowerCase()`（eslint 拦）。
-- **`page.viewportSize()` 在 Electron 下是 null**——位置/视口断言用 `page.evaluate(() => window.innerHeight)`。
-- **冷启动后立即 toggle 配置**会撞 `UserSettingsSync.initialize` 的 hydration 竞态（配置事件订阅注册在 initialize 末尾，早于该点的写盘丢失且无补救）→ 先等探针 `whenUserSettingsInitialized`（`src/renderer/e2e/probe.ts:618`）。
-- **script 里设 env 要跨平台**：用 `cross-env`——裸 `FOO=1 cmd` 在 Windows 非 bash 下不生效。
-- **禁止**在 spec 里 mock main/renderer 服务；**禁止**断言 Monaco 内部 DOM（拿状态走 `getActiveEditorUri()` 等探针）。
+焦点/并行/可见性/命令/终端/路径/viewport/hydration/cross-env 等逐条清单见 [cases-pitfalls.md](cases-pitfalls.md)。排查「CI 偶发挂、本地稳过」先看 skill **`fix-ci-e2e-flake`**（案例库单一事实源）。

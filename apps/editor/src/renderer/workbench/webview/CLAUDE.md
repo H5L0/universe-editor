@@ -62,7 +62,7 @@ webview 的 iframe 宿主（`WebviewElement.tsx`）在本目录。本文是 webv
 
 ## E2E 验证
 
-`apps/editor/e2e/specs/smoke.webview.spec.ts`（@p1@regression）是范例：**内联极简 custom-editor .vsix**（不依赖 pdf.js 重资产，headless 稳定）走全链路（installVsixExtension → openFileUri → poll `getActiveEditorTypeId()==='customEditor'` → `frameLocator('[data-testid="webview-frame"]')`）。内联扩展**直接调 `globalThis['__universeExtensionHostBridge__']`**。两条守护：(a) `asWebviewUri` 一个小 CSS 资源并断言 computed style 生效（守护坑④——纯内联 HTML 检查在子资源 403 时仍会绿）；(b) 声明自己的 meta CSP + inline script 写标记并断言出现（守护坑③）。真资产扩展（如 PDF 渲染 `<canvas>`）建议本地临时 spec 验完即删，重资产/console dump spec 别留进 CI。改了 renderer 必先 `pnpm build`。
+`apps/editor/e2e/specs/preview/webview.spec.ts`（@p1@regression）是范例：**内联极简 custom-editor .vsix**（不依赖 pdf.js 重资产，headless 稳定）走全链路（installVsixExtension → openFileUri → poll `getActiveEditorTypeId()==='customEditor'` → `frameLocator('[data-testid="webview-frame"]')`）。内联扩展**直接调 `globalThis['__universeExtensionHostBridge__']`**。两条守护：(a) `asWebviewUri` 一个小 CSS 资源并断言 computed style 生效（守护坑④——纯内联 HTML 检查在子资源 403 时仍会绿）；(b) 声明自己的 meta CSP + inline script 写标记并断言出现（守护坑③）。真资产扩展（如 PDF 渲染 `<canvas>`）建议本地临时 spec 验完即删，重资产/console dump spec 别留进 CI。改了 renderer 必先 `pnpm build`。
 
 ## 安全红线（restricted host + webview = 新攻击面）
 
@@ -76,7 +76,7 @@ webview 的 iframe 宿主（`WebviewElement.tsx`）在本目录。本文是 webv
 ```bash
 pnpm check                                    # lint+typecheck+test，仅看错误
 pnpm build                                    # e2e 跑 out/ 产物，改 renderer/main 后必重建
-pnpm e2ea specs/smoke.webview.spec.ts    # 该 spec 全为 @regression，须用 e2ea
+pnpm e2ea specs/preview/webview.spec.ts    # 该 spec 全为 @regression，须用 e2ea
 pnpm docs:check                               # 动了 docs/user 后校验死链
 # 扩展侧：cd extensions-external/<name> && node esbuild.config.mjs && node scripts/pack.mjs
 ```

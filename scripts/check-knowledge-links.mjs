@@ -47,7 +47,7 @@ const IGNORE = new Set([
   'docs/sub/target.md',
   'docs/a.md',
   'scripts/pack.mjs',
-  'apps/editor/e2e/specs/smoke.myThing.spec.ts', // 套路 F 的占位示例文件名
+  'apps/editor/e2e/specs/workbench/myThing.spec.ts', // 套路 F 的占位示例文件名
   'apps/editor/release/', // electron-builder 打包产物目录，与 out/ dist/ 同类，构建前不存在
   'vendor/group/model', // AI 模型标识符三段格式说明，非路径
   '.claude/settings.local.json', // 本机私有配置（gitignore），vendor fork 文档提及

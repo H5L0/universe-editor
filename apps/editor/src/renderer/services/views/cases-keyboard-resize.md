@@ -36,4 +36,4 @@
 - 分发与回退：`actions/__tests__/layoutResizeActions.test.ts`
 - 容器接线 / 持久化 / unmount 后停止路由：`workbench/sidebar/__tests__/ViewPaneContainer.test.tsx`
 - key 语义（标题栏 vs tiled）：`contributions/__tests__/FocusContextKeyContribution.test.ts`
-- e2e（真按键 + 跨重载）：`e2e/specs/smoke.viewSizes.spec.ts`
+- e2e（真按键 + 跨重载）：`e2e/specs/workbench/viewSizes.spec.ts`

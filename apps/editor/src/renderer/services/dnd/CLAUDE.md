@@ -92,16 +92,16 @@ universe-editor 的资源拖放统一成「**源端发布资源 URI → 目标�
 
 **⑤ dragover 读不到数据。** 浏览器安全限制，dragover/dragenter 阶段 `getData` 返回空，只能用 `dragContainsResources(dt)` 看类型列表。drop 阶段才能读内容。
 
-**⑥ 落点开文件只认 openTargetGroup，与 drop 落在哪个 group 无关。** `IEditorService.openEditor` / `IEditorResolverService.openEditor` 没有 group 参数，内部落点与"已打开"去重都针对 `openTargetGroup`。所以任何"投放到某 group"的落点，**必须在打开前 `groupsService.activateGroup(目标group)`**（`openDroppedResource` 的 `targetGroup`+`groupsService` 参数）。否则表现为：拖到非落点 group 却在落点 group 打开；或该文件已在落点 group 打开时整体 no-op（误以为"判定已打开就不开了"）。EditorGroupView 的两个 `useDropTarget`（tabbar + body）回调里都有 `group`，传给 `openDroppedResources`。**注意**：合成 `DataTransfer` 的 drop dispatch 能测到此路径（e2e `smoke.dropIntoGroup.spec.ts` 用 `bodies[idx]` 定位 group body + `getActiveGroupEditorUris` 断言），但 e2e 跑的是 `out/` 构建产物 —— 改完必须 `pnpm build` 再跑，否则跑的是旧代码。
+**⑥ 落点开文件只认 openTargetGroup，与 drop 落在哪个 group 无关。** `IEditorService.openEditor` / `IEditorResolverService.openEditor` 没有 group 参数，内部落点与"已打开"去重都针对 `openTargetGroup`。所以任何"投放到某 group"的落点，**必须在打开前 `groupsService.activateGroup(目标group)`**（`openDroppedResource` 的 `targetGroup`+`groupsService` 参数）。否则表现为：拖到非落点 group 却在落点 group 打开；或该文件已在落点 group 打开时整体 no-op（误以为"判定已打开就不开了"）。EditorGroupView 的两个 `useDropTarget`（tabbar + body）回调里都有 `group`，传给 `openDroppedResources`。**注意**：合成 `DataTransfer` 的 drop dispatch 能测到此路径（e2e `editor/dropIntoGroup.spec.ts` 用 `bodies[idx]` 定位 group body + `getActiveGroupEditorUris` 断言），但 e2e 跑的是 `out/` 构建产物 —— 改完必须 `pnpm build` 再跑，否则跑的是旧代码。
 
 **⑦ `void` promise 吞掉导入失败（「拖了没反应」的根因）。** ExplorerView 的落点以 `void importDroppedResources(...)` fire-and-forget；旧实现里 `fileService.copy` 抛错（典型如跨 scheme 的 "Cross-scheme copy is not supported"）会直接变成未处理的 promise rejection，UI 零反馈——用户只看到「拖了没反应」。现在逐文件 try/catch + 末尾聚合弹窗（`dnd.copyFailed.*` 文案）；新增落点逻辑时别再用 `void` 把错误直接丢掉，至少接住并上报。
 
-**⑧ 预览/webview 的 `<img>` 拖拽带的是 `universe-app` transport URL，不是资源身份。** 预览图片 src 是本仓的 `asWebviewUri`（`universe-app://root/_resource_/<编码后的绝对路径>`），图片无自定义拖拽源 → Chromium 原生图片拖拽把它原样写进 `text/uri-list`（**没有**私有镜像）。收口在 `readDroppedResources`：先经 `shared/appResourceUrl.ts` 的 `resourceUrlToFsPath` 还原成本机 `file:` URI。漏了它：解析器只按 `uri.path` 匹配 → 图片扩展名命中图片编辑器 → 它把 `_resource_/F:/…` 当本机路径拼 `ue-file:` → `ERR_FILE_NOT_FOUND` + 一个"空编辑器"（回归 e2e `smoke.markdownImageDrop.spec.ts`）。任何读 uri-list 的新落点都要过这一层（成链路径见 `markdownPasteLinks.tryParseFileUri`）。
+**⑧ 预览/webview 的 `<img>` 拖拽带的是 `universe-app` transport URL，不是资源身份。** 预览图片 src 是本仓的 `asWebviewUri`（`universe-app://root/_resource_/<编码后的绝对路径>`），图片无自定义拖拽源 → Chromium 原生图片拖拽把它原样写进 `text/uri-list`（**没有**私有镜像）。收口在 `readDroppedResources`：先经 `shared/appResourceUrl.ts` 的 `resourceUrlToFsPath` 还原成本机 `file:` URI。漏了它：解析器只按 `uri.path` 匹配 → 图片扩展名命中图片编辑器 → 它把 `_resource_/F:/…` 当本机路径拼 `ue-file:` → `ERR_FILE_NOT_FOUND` + 一个"空编辑器"（回归 e2e `preview/markdownImageDrop.spec.ts`）。任何读 uri-list 的新落点都要过这一层（成链路径见 `markdownPasteLinks.tryParseFileUri`）。
 
 ## 测试与取证
 
 - **单测**（快、确定）：`packages/workbench-ui/src/__tests__/uriList.test.ts`（readUriList 优先私有镜像 / 粘连恢复 / CR / 回退）、`apps/editor/src/renderer/services/dnd/__tests__/`（`resourceDropTransfer` / `openDroppedResource` / `resourceDrag`）。新逻辑优先抽成纯函数放 `services/dnd/` 单测。
-- **e2e**（`apps/editor/e2e/specs/smoke.multiFile*` / `smoke.folderDragNewWindow.spec.ts`）：
+- **e2e**（`specs/{agents/multiFilePromptDrag,editor/multiFileDragEditor}` / `explorer/folderDragNewWindow.spec.ts`）：
   - **Playwright 跑不了真实原生 HTML5 DnD**，只能合成 dispatch（用一个共享 `DataTransfer` 触发 dragstart/dragover/drop）。合成 DataTransfer **会完整保留分隔符**，所以**复现不了坑①的原生粘连** —— 要测粘连恢复，手动 `setData('text/uri-list', 拼接串)` + `setData(私有MIME, 正常串)` 模拟 OS 损坏。
   - 测 **OS 文件拖拽**：用 `<input type=file>` + `setInputFiles` 拿到**真实 OS 文件句柄**塞进 `DataTransfer`，`getPathForFile` 才会返回真路径（合成 `new File()` 无句柄）。
   - 测 **folder→新窗口**：会真开 BrowserWindow，**必须用冷启动 fixture `electronApp.ts`**（不是 `sharedApp.ts`），断言 `electronApp.windows().length` / 新窗口 `getCurrentWorkspacePath`。

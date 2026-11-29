@@ -7,7 +7,7 @@ type TimelineVirtualizer = Pick<
 
 // E2E-only diagnostic: each time the size-change correction actually fires we
 // push its {delta, offset}. The scroll-jitter regression spec
-// (smoke.agentsScrollJitter) reads this to prove no self-sustaining correction
+// (agents/agentsScrollJitter) reads this to prove no self-sustaining correction
 // loop survives while the view is at rest. The array only exists when a spec
 // installs it; in normal runs the global is undefined and this is a no-op.
 declare global {

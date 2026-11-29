@@ -108,7 +108,7 @@ createDiffEditor(bodyEl, {
 ```bash
 pnpm check                                          # lint+typecheck+test，仅看错误
 pnpm --filter @universe-editor/editor build         # e2e 跑 out/ 产物，改 renderer 后必重建
-pnpm e2e specs/smoke.dirtyDiffPeek.spec.ts
+pnpm e2e specs/scm/dirtyDiffPeek.spec.ts
 pnpm --filter @universe-editor/git build            # 若动了 Stage 后端（git 扩展 dist）
 ```
 
@@ -122,7 +122,7 @@ pnpm --filter @universe-editor/git build            # 若动了 Stage 后端（g
 - `apps/editor/src/renderer/workbench.css` —— `.inline-dirty-diff*`（overlay 定位/手柄）+ `.dirty-diff-gutter`（点击区放大）
 - `apps/editor/src/renderer/workbench/editor/DiffEditor.tsx` —— standalone `createDiffEditor` 用法参照（model 生命周期/viewState）
 - `apps/editor/src/renderer/e2e/probe.ts` + `apps/editor/src/shared/e2e/contract.ts` —— peek 探针四方法 + 类型
-- `apps/editor/e2e/specs/smoke.dirtyDiffPeek.spec.ts` —— 封顶/滚入视口/拖动/Esc 冒烟
+- `apps/editor/e2e/specs/scm/dirtyDiffPeek.spec.ts` —— 封顶/滚入视口/拖动/Esc 冒烟
 - Stage 后端：`extensions/git/src/hunkPatch.ts`(`selectHunkPatch`)/`repository.ts`(`stageChange`)/`gitService.ts`(`gitExec` stdin)/`packages/extensions-common/src/contracts/dirtyDiff.ts`(命令常量)
 - VSCode 对照源：`vscode/src/vs/workbench/contrib/scm/browser/quickDiffWidget.ts` + `vscode/src/vs/editor/contrib/zoneWidget/browser/zoneWidget.ts`
 - 相关：区域计算引擎（`computeLineDiff` 的 Myers 约束，**仅 gutter region 用，peek 面板不用**）见 [cases-dirty-diff-regions.md](cases-dirty-diff-regions.md)；本文件的入口 hook 在 [CLAUDE.md](CLAUDE.md)

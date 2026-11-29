@@ -139,7 +139,7 @@ pnpm e2e                  # 必要时跑 commandPalette / keyboardShortcut 冒�
 - **机制**：`registerEditorAction` → 路径 0 **已自动镜像**（命令面板里叫「按升序排列行」，Monaco NLS patch 提供中文名），`precondition: writable` 使只读文件里静默 no-op。**缺口只有键和菜单**。
 - **怎么接**：走**路径 3**——新 `monacoExtraKeybindings.ts` 表（f9 / shift+f9，`when` = `editorTextFocus && !isInMergeEditor && !editorReadonly`）；`monacoActionsBridge` 第 4 参由「compat 表」升格为**表列表** `[MONACO_COMPAT_KEYBINDINGS, MONACO_EXTRA_KEYBINDINGS]`，共用 `registerMonacoCommandKeybindings`（`monacoCommandKeybindings.ts`，权重 `WorkbenchContrib` 必须 > `MonacoDefault`，命令不存在则跳过）。右键菜单两项加在 `EditorContextMenuContribution.ts`，`when: 'editorHasSelection && !editorReadonly'`（走 per-group scoped ctx）。**不新增命令、不自研排序**。
 - **内核语义**（照抄，别自创）：按**整行**排；只选中一行内一段 → 静默 no-op；已有序 → no-op 且不产生 undo 条目（**e2e 必须从已知乱序体断言具体排列**，否则「没反应」也能蒙混过关）；多光标各自排序、全有或全无；**单光标无选区时排整篇**（键/菜单行为不对称，文档写明）。
-- **锚点**：`workbench/editor/monaco/monacoExtraKeybindings.ts`、`monacoCommandKeybindings.ts`、`monacoActionsBridge.ts`（表列表参数）、`contributions/EditorContextMenuContribution.ts`、`e2e/specs/smoke.editorTextShortcuts.spec.ts`（真按键重排缓冲区）。
+- **锚点**：`workbench/editor/monaco/monacoExtraKeybindings.ts`、`monacoCommandKeybindings.ts`、`monacoActionsBridge.ts`（表列表参数）、`contributions/EditorContextMenuContribution.ts`、`e2e/specs/editor/editorTextShortcuts.spec.ts`（真按键重排缓冲区）。
 - **教训**：给「内核已有实现」的功能加一键，**先确认它是不是已经被镜像**——是的话只补键；一旦包装成 Action2，就凭空多出一个同 id handler 和一条重复的命令面板条目。
 
 ## 易踩坑速记

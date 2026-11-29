@@ -38,7 +38,7 @@ Playwright + `_electron` 跑**打包产物** `out/`，通过 `window.__E2E__` �
 
 E2E 已按「内核 vs 插件」物理拆分：
 
-- **核心** spec 住 `apps/editor/e2e/specs/`，基线**不激活任何扩展**（fixture 传 `extensions: []`）——冷启动不 spawn tsserver / markdown-LSP，消除大半 LSP-warmup flake。
+- **核心** spec 住 `apps/editor/e2e/specs/`，按领域分子目录（`agents/` / `editor/` / `vim/` / `remote/` …），文件名不带 `smoke.` 前缀，优先级只靠用例标题里的 tag；基线**不激活任何扩展**（fixture 传 `extensions: []`）——冷启动不 spawn tsserver / markdown-LSP，消除大半 LSP-warmup flake。领域目录与归属规则见 [`apps/editor/e2e/CLAUDE.md`](../../apps/editor/e2e/CLAUDE.md)。
 - **扩展专属** spec 跟随扩展住 `extensions/<ext>/e2e/`（markdown / typescript / ai / perforce / numbered-bookmarks），各自带 `playwright.config.ts` + `e2e` script + scoped fixture（只激活自己：`extensions: ['@universe-editor/<ext>']`）。**删扩展即删其测试**。
 - 少数核心 spec 需某扩展来**搭建**其（核心 UI 的）场景，走 `apps/editor/e2e/fixtures/core*App.ts` scoped fixture（基线 `[]` 之上只加所需扩展），如 `coreGitApp`（dirty-diff / 键位）、`coreTypescriptApp`（引用预览）、`coreMarkdownApp`（跨文件链接定义）。
 
@@ -56,7 +56,7 @@ tag 打在**用例级**标题末尾（`@regression` 尤其是单用例级）。*
 
 除 `UNIVERSE_E2E_ONLY_TAG=@serial` 的串行趟自身外，**所有 `ONLY_TAG` 趟都会自动把 `@serial` 并入 `grepInvert`**——专用趟同样是并行趟（CI 的 `@regression` 趟用 2 worker），`@serial` 用例混进去会跨 worker 互抢 OS 剪贴板（案例见 skill `fix-ci-e2e-flake` 116）。新增专用趟无需再手工维护该排除。
 
-**约定：`@p0` 不与 `@serial`/`@flaky`/`@perf`/`@visual` 同标**——smoke 的语义是「可并行的主路径冒烟」；历史反例（`smoke.workspace.spec.ts`）由 `e2e:smoke` 的 INVERT 兜住。
+**约定：`@p0` 不与 `@serial`/`@flaky`/`@perf`/`@visual` 同标**——smoke 的语义是「可并行的主路径冒烟」；历史反例（`workbench/workspace.spec.ts`）由 `e2e:smoke` 的 INVERT 兜住。
 
 | tag | 含义 | 默认 `pnpm e2e` | `pnpm e2ea` | CI |
 |---|---|---|---|---|
@@ -73,7 +73,8 @@ tag 打在**用例级**标题末尾（`@regression` 尤其是单用例级）。*
 ```bash
 # E2E 入口（core + 所有扩展）；本地未提交改动仅含 core spec 时自动只跑改动文件（见下节）
 pnpm e2e                    # 默认：排除 @regression/@serial/@flaky/@perf/@visual；core 额外跑 @serial 趟
-pnpm e2e specs/smoke.foo.spec.ts   # 显式只跑指定 core spec（改了 src 但明确知道影响面时）
+pnpm e2e specs/vim         # 显式只跑某个领域目录（相关改动但明确知道影响面时）
+pnpm e2e specs/vim/vimChat.spec.ts   # 或只跑单个 spec
 pnpm e2e:smoke              # 只跑 @p0 冒烟（ONLY_TAG=@p0 + INVERT 挡 @serial 等 hazard tag），不含扩展 suite
 pnpm e2ea                   # 含 @regression 的全量（turbo `e2ea` task，独立缓存条目）
 pnpm e2e:force              # 忽略 turbo 缓存强制真跑 e2e（复跑 flaky 用），build 仍走缓存不重复
@@ -97,9 +98,9 @@ pnpm e2e:ext @universe-editor/perforce
 
 ### 本地只跑改动的 spec
 
-`pnpm e2e` / `pnpm e2ea`（根或 apps/editor 内）的入口是 `scripts/e2e/run-e2e.mjs`：当**未提交改动**（staged + unstaged + untracked）全部落在 `apps/editor/e2e/specs/*.spec.ts` 时，自动只对改动文件跑「主趟 + `@serial` 趟」（`e2ea` 主趟照常含 `@regression`），几秒到十几秒即可验证；其余情况——fixtures/pages/harness/src 等任何非 core-spec 改动、工作区干净、CI、turbo 任务内——一律回退原全量命令。
+`pnpm e2e` / `pnpm e2ea`（根或 apps/editor 内）的入口是 `scripts/e2e/run-e2e.mjs`：当**未提交改动**（staged + unstaged + untracked）全部落在 `apps/editor/e2e/specs/**/*.spec.ts` 时，自动只对改动文件跑「主趟 + `@serial` 趟」（`e2ea` 主趟照常含 `@regression`），几秒到十几秒即可验证；其余情况——fixtures/pages/harness/src 等任何非 core-spec 改动、工作区干净、CI、turbo 任务内——一律回退原全量命令。
 
-- **显式指定 spec**：`pnpm e2e specs/smoke.foo.spec.ts`（也接受 `e2e/specs/...`、`apps/editor/e2e/specs/...` 形式）——改了 src 但明确知道影响哪个 spec 时跳过 git 检测直接定向跑；spec 路径不存在会直接报错（防拼错假绿）；CI / turbo 任务内此参数被忽略仍全量。
+- **显式指定 spec / 领域**：`pnpm e2e specs/vim`（整个领域目录）或 `pnpm e2e specs/vim/vimChat.spec.ts`（也接受 `e2e/specs/...`、`apps/editor/e2e/specs/...` 形式，位置参数可多个）——改了 src 但明确知道影响哪个 spec 时跳过 git 检测直接定向跑；路径不存在会直接报错（防拼错假绿）；CI / turbo 任务内此参数被忽略仍全量。
 - 部分运行**绕过 turbo** 直接 spawn Playwright：turbo 缓存的 e2e 成功永远是全量成功，语义不被部分运行污染。
 - 强制全量：设 `UNIVERSE_E2E_FULL=1`；查看判定结果：`node scripts/e2e/run-e2e.mjs --dry-run`。
 - 判定只看未提交改动——已提交（含未推送）的 e2e 改动走全量，turbo 缓存照常生效。
@@ -196,8 +197,8 @@ pnpm tmp:clean --max-age-hours 0          # 连刚生成的也清（用于人工
 
 性能类 spec 打 `@perf` tag，**observe-only**：只记录指标到工件、不断言预算（CI 共享 runner 噪音太大，硬门禁必然误伤）。CI 在 Linux shard 1 单独跑这一趟（`continue-on-error`），工件上传到 `perf-metrics` artifact。
 
-- **启动性能**：`smoke.startupPerformance.spec.ts` 聚合 main + renderer 双端 perf marks，产出 `test-results/startup-metrics.json`（各阶段耗时），供回归追踪。
-- **交互响应性报告**：`smoke.interactionPerfReport.spec.ts` 用真实可信键鼠把典型编辑手势跑一遍（quick open / 打字 / 大文件滚动 / 切 tab / 撤销重做 / 命令面板 / 搜索 / 资源管理器点击 / 保存），按场景窗口归桶慢交互，产出 `test-results/interaction-perf-report.{json,md}`——Markdown 报告含总览、分类型 p95/p99/max 直方图、每场景慢交互明细（input/processing/present 三段分解 + `recordPerfPhase` 相位与 LoAF 脚本归因 + target/editor 上下文），可直接喂给 agent 定位卡顿。
+- **启动性能**：`diagnostics/startupPerformance.spec.ts` 聚合 main + renderer 双端 perf marks，产出 `test-results/startup-metrics.json`（各阶段耗时），供回归追踪。
+- **交互响应性报告**：`diagnostics/interactionPerfReport.spec.ts` 用真实可信键鼠把典型编辑手势跑一遍（quick open / 打字 / 大文件滚动 / 切 tab / 撤销重做 / 命令面板 / 搜索 / 资源管理器点击 / 保存），按场景窗口归桶慢交互，产出 `test-results/interaction-perf-report.{json,md}`——Markdown 报告含总览、分类型 p95/p99/max 直方图、每场景慢交互明细（input/processing/present 三段分解 + `recordPerfPhase` 相位与 LoAF 脚本归因 + target/editor 上下文），可直接喂给 agent 定位卡顿。
 
 采集层是常驻的 `IInteractionPerfService`（Event Timing ≥16ms 聚合 + LoAF 归因，慢交互阈值 `performance.responsiveness.warnThresholdMs` 默认 200ms）；热路径想进归因报告，用 `recordPerfPhase(name, fn)` 包一层即可。机制与打点套路见 [`apps/editor/CLAUDE.md`](../../apps/editor/CLAUDE.md) 套路 G。
 

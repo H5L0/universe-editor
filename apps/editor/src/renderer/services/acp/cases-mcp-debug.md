@@ -32,4 +32,4 @@
 - **面板显示"没有实时会话"**：服务里没有这个 key 的状态（页签被别的路径恢复、或状态已被 `releaseKey` 回收）。
 - **工具列表是空的**：`toolsError` 会显示具体原因；只有连接活着才能 `refreshTools`（按钮在非 connected 时禁用）。
 - **连上了但每次 Run 都失败**：连接级故障（`MCP_CONNECT_FAILED` / `MCP_PROTOCOL_ERROR`）会被 main 判定为不可用并回收，面板随即回 idle 并给出提示，下一次 Run 重连；若仍失败，说明 server 侧每次都握手失败——看错误 banner 里的 stderr 尾巴。
-- **测试**：纯函数与编排在 `mcp/__tests__/`（renderer-node），面板与卡片按钮在 `workbench/agents/__tests__/`（renderer-dom），端到端 `e2e/specs/smoke.mcpReplay.spec.ts`。
+- **测试**：纯函数与编排在 `mcp/__tests__/`（renderer-node），面板与卡片按钮在 `workbench/agents/__tests__/`（renderer-dom），端到端 `e2e/specs/agents/mcpReplay.spec.ts`。

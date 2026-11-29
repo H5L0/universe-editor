@@ -284,7 +284,7 @@ describe('Tree — reveal survives a structure change', () => {
     // 启动焦点恢复会播种一次根行 reveal：根行本就在视口里，这次请求无需滚动。
     // 若把已满足的请求继续挂在 state 上，后续任何结构变化（展开/折叠/刷新）都会
     // 让 effect 带着它重跑，对用户此刻的滚动位置再算一次「最小滚动」——表现为
-    // 滚动后首次点击树被拉回顶部（e2e smoke.explorerThresholdScroll 守护）。
+    // 滚动后首次点击树被拉回顶部（e2e explorer/explorerThresholdScroll 守护）。
     const children: Node[] = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}` }))
     const parent: Node = { id: 'parent' }
     const leaves: Node[] = Array.from({ length: 40 }, (_, i) => ({ id: `r${i}` }))

@@ -1543,22 +1543,22 @@ TLS 阶段失败 → SW 返回旧 shell → 页面看起来正常但永远离线
   配对 → 收件箱 → prompt → 审批全链路；前台通知用例经第二条同设备 WS 打开通知偏好，断言
   `notification` 帧落到 toast 并可跳转。**Web Push 不在 e2e 覆盖**（headless Chromium 无可用推送服务），
   由 `mobileNotificationRouter` / `webPushSender` / `vapidKeys` 单测兜底。
-- 局域网 HTTPS：`mobile.gateway.spec.ts` 的 TLS 用例用独立冷启 fixture（`mobileAppTls.ts`）验证
+- 局域网 HTTPS：`mobile/gateway.spec.ts` 的 TLS 用例用独立冷启 fixture（`mobileAppTls.ts`）验证
   `https` 源、证书指纹、HSTS、配对与 WSS 收件箱；证书续签判定、指纹、审计轮转、设备/连接上限
   由单测覆盖。
 - 冒烟：`@p0` 覆盖网关启动、原生 WS「配对 → hello → 收件箱快照」与手机 PWA 配对路径，纳入
   `pnpm e2e:smoke`。
-- 后台常驻：`mobile.backgroundMode.spec.ts`（@p1）覆盖「关最后一个窗口 → 隐藏且网关 / 手机 WS 仍
+- 后台常驻：`mobile/backgroundMode.spec.ts`（@p1）覆盖「关最后一个窗口 → 隐藏且网关 / 手机 WS 仍
   在线」、无可见窗口时 recent-only 工作区隐藏开窗且不弹回已隐藏窗口、主进程 `exit()` 正常退出、
   `--background` 冷启动 0 窗口与 `show()` 恢复；空闲回收、持久化过滤与登录项平台分支由
   `backgroundModePolicy` / `backgroundModeMainService` 单测覆盖。
 - 协议负向测试：未授权、超长帧、坏 JSON、越权命令、非允许列表的 push endpoint。
 - 附件：`mobileAttachmentStore` / `attachmentNames` / 网关 HTTP API 单测覆盖配额、TTL、设备隔离、
-  越权与 413；`mobile.gateway.spec.ts` 的 `@p0` 用例从手机 UI 上传图片 + 文件，断言 PC 收到
+  越权与 413；`mobile/gateway.spec.ts` 的 `@p0` 用例从手机 UI 上传图片 + 文件，断言 PC 收到
   image / resource_link block 且手机时间线出现缩略图与文件卡。
 - 会话图片：`mobileImagePath` 纯函数单测覆盖相对 / 绝对 / `file:` / UNC / 越界 / remote-ssh 映射；
   `MobileBridgeService` 覆盖 image ordinal、mobileAttachment 跳过、truncated、MIME 白名单、realpath
-  与符号链接根；网关 HTTP 单测覆盖鉴权、参数校验、HEAD、响应头与 CSP；`mobile.gateway.spec.ts`
+  与符号链接根；网关 HTTP 单测覆盖鉴权、参数校验、HEAD、响应头与 CSP；`mobile/gateway.spec.ts`
   另断言用户附件缩略图与 Agent ACP / markdown `data:` 图片都能打开全屏预览（含滚动锁与关闭）。
 - 交付：`extensions/git/src/__tests__/deliveryGit.test.ts` 用真实 git + bare remote 覆盖 inspect /
   ff-only / 分叉 / 脏树 / 临时 worktree / 空提交 / 合并提交 / 冲突 / 冲突解决的越界修改与残留

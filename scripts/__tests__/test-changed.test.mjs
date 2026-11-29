@@ -152,7 +152,7 @@ test('mixed leaf src + non-leaf src → full is contagious', () => {
 test('e2e / bench / docs / non-test-package files → outside, no plans', () => {
   const cls = classify(
     changed(
-      'apps/editor/e2e/specs/smoke.foo.spec.ts',
+      'apps/editor/e2e/specs/vim/foo.spec.ts',
       'apps/editor/bench/startup.bench.ts',
       'docs/user/getting-started.md',
       'packages/e2e-harness/src/playwrightConfig.ts',

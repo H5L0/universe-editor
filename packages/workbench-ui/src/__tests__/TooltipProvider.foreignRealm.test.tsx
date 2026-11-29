@@ -5,7 +5,7 @@
  *  realm's `instanceof Element`. happy-dom cannot produce two realms (its
  *  `new Window()` shares constructors), so these tests feed shape-only doubles
  *  through a fake Document and assert the delegation's realm-agnostic checks.
- *  The real cross-realm path is covered by smoke.auxiliaryEditorWindow.realm.
+ *  The real cross-realm path is covered by window/auxiliaryEditorWindow.realm.
  *--------------------------------------------------------------------------------------------*/
 
 import { afterEach, describe, expect, it, vi } from 'vitest'

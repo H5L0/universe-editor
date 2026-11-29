@@ -38,5 +38,5 @@ cd apps/editor && pnpm vitest run --project renderer-node --project renderer-dom
   src/renderer/workbench/editor/breadcrumbs/__tests__ \
   src/renderer/workbench/editor/__tests__/Breadcrumbs.test.tsx
 # 仓库根
-pnpm e2e specs/smoke.breadcrumbs.spec.ts
+pnpm e2e specs/outline/breadcrumbs.spec.ts
 ```

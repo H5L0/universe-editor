@@ -183,7 +183,7 @@ universe-bug-recording-<stamp>.zip
   - `src/renderer/services/bugRecording/__tests__/bugRecorderClient.test.ts`——状态镜像（reload 窗口重新加入进行中的录制）、idle 丢弃、telemetry 标量扁平化。
   - `src/renderer/services/bugRecording/__tests__/editAggregator.test.ts`——滑窗去抖、多 resource 合并、flush/dispose 语义。
   - `src/renderer/actions/__tests__/bugRecordingActions.test.ts`——askRedaction 三按钮映射、对话框必须写明「截图无法脱敏」、collectTranscripts 截断。
-- **e2e**（`apps/editor/e2e/specs/smoke.bugRecording.spec.ts`，@p1，冷启 fixture）：两条用例——① 全链路：开始录制 → 状态栏条目出现 → 失败命令 + 手动 marker（顺带触发截图）→ stop(不脱敏) → zip 含 timeline.md / events.jsonl / environment.md / redaction.md，事件流含 commandError / marker，且 timeline 引用的截图文件都在包里（计数一致）；② 脱敏：stop(脱敏) 后 userData 路径被掩码、**events.jsonl 每行仍可 JSON.parse**（守护「整行截断」这个坑）。
+- **e2e**（`apps/editor/e2e/specs/diagnostics/bugRecording.spec.ts`，@p1，冷启 fixture）：两条用例——① 全链路：开始录制 → 状态栏条目出现 → 失败命令 + 手动 marker（顺带触发截图）→ stop(不脱敏) → zip 含 timeline.md / events.jsonl / environment.md / redaction.md，事件流含 commandError / marker，且 timeline 引用的截图文件都在包里（计数一致）；② 脱敏：stop(脱敏) 后 userData 路径被掩码、**events.jsonl 每行仍可 JSON.parse**（守护「整行截断」这个坑）。
 
 跑法：
 
@@ -191,7 +191,7 @@ universe-bug-recording-<stamp>.zip
 pnpm --filter @universe-editor/editor test:unit                   # 全部单测（聚合 3 project）
 pnpm --filter @universe-editor/editor exec vitest --project main    # 只跑 main 侧
 pnpm --filter @universe-editor/editor exec vitest --project renderer-node
-pnpm e2e specs/smoke.bugRecording.spec.ts                           # e2e（自动先 build）
+pnpm e2e specs/diagnostics/bugRecording.spec.ts                           # e2e（自动先 build）
 ```
 
 ## 已知限制

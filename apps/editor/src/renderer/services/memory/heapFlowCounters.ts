@@ -123,7 +123,7 @@ export function drainHeapFlow(): readonly HeapFlowSnapshot[] {
  * `drainHeapFlow` is destructive, so its readings only work for one consumer. The
  * heap sampler is that consumer and it drains every 5 seconds; a spec sharing that
  * counter would silently lose whatever a sample happened to take first, which is
- * exactly what made `smoke.agentStreamMemory` pass locally (a ~600ms stream fits
+ * exactly what made `diagnostics/agentStreamMemory` pass locally (a ~600ms stream fits
  * between two samples) and report `mdparse.calls: 1` on a contended CI runner.
  * Monotonic totals are immune: take one reading before and one after, subtract.
  */

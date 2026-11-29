@@ -83,7 +83,7 @@ export function collectHeapCounts(sources: readonly HeapCountSource[]): WireHeap
  * mistake, and a missing service throws on property access), so it is logged exactly
  * once: a broken hop repeats every 30 seconds forever, and one line saying so is what
  * separates "the curve is missing from this report" from "this build had no curve".
- * `smoke.memoryPressure.spec.ts` asserts the line reaches main, which is the other half.
+ * `diagnostics/memoryPressure.spec.ts` asserts the line reaches main, which is the other half.
  *
  * The service is resolved lazily: this reporter is built while the sampler is, which is
  * before the proxy-channel services exist, and the first reading is seconds away anyway.

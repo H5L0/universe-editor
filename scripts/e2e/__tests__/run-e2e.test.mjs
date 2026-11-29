@@ -2,17 +2,17 @@
  *  Tests for run-e2e.mjs scoping rules. Run with `node --test`.
  *
  *  These guard the two failure modes of the changed-spec heuristic:
- *    1. UNDER-scoping: any change outside apps/editor/e2e/specs/*.spec.ts must
- *       force FULL mode — a fixture / harness / src change fans out beyond a
- *       single spec file, and silently running only the specs would skip it.
+ *    1. UNDER-scoping: any change outside apps/editor/e2e/specs/ 下（含子目录）的
+ *       .spec.ts must force FULL mode — a fixture / harness / src change fans out
+ *       beyond a single spec file, and silently running only the specs would skip it.
  *    2. Parse drift: porcelain -z rename entries and untracked specs must be
  *       classified correctly, or the selector quietly picks the wrong set.
  *--------------------------------------------------------------------------------------------*/
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, sep } from 'node:path'
 import { mkTempDir } from '../../lib/temp-root.mjs'
 import {
   classifyChildResult,
@@ -21,10 +21,13 @@ import {
   parsePorcelainV1z,
   planChangedSpecs,
   runChild,
+  specFilesIn,
+  toPlaywrightFilter,
 } from '../run-e2e.mjs'
 
-const SPEC = 'apps/editor/e2e/specs/smoke.foo.spec.ts'
-const SPEC2 = 'apps/editor/e2e/specs/smoke.bar.spec.ts'
+const SPEC = 'apps/editor/e2e/specs/vim/foo.spec.ts'
+const SPEC2 = 'apps/editor/e2e/specs/remote/bar.spec.ts'
+const SPEC_OLD = 'apps/editor/e2e/specs/vim/old.spec.ts'
 
 test('parsePorcelainV1z handles modified / untracked / staged entries', () => {
   const raw = ` M ${SPEC}\0?? ${SPEC2}\0M  apps/editor/src/renderer/main.tsx\0`
@@ -32,8 +35,8 @@ test('parsePorcelainV1z handles modified / untracked / staged entries', () => {
 })
 
 test('parsePorcelainV1z includes both sides of a rename', () => {
-  const raw = `R  ${SPEC}\0apps/editor/e2e/specs/smoke.old.spec.ts\0`
-  assert.deepEqual(parsePorcelainV1z(raw), [SPEC, 'apps/editor/e2e/specs/smoke.old.spec.ts'])
+  const raw = `R  ${SPEC}\0${SPEC_OLD}\0`
+  assert.deepEqual(parsePorcelainV1z(raw), [SPEC, SPEC_OLD])
 })
 
 test('parsePorcelainV1z tolerates empty output and trailing fields', () => {
@@ -45,6 +48,15 @@ test('plan: only spec changes → exact spec list', () => {
   const plan = planChangedSpecs([SPEC, SPEC2])
   assert.equal(plan.mode, 'specs')
   assert.deepEqual(plan.specs, [SPEC, SPEC2])
+})
+
+test('plan: specs nested in domain directories are still exact-selected', () => {
+  const plan = planChangedSpecs([
+    'apps/editor/e2e/specs/workbench/update.spec.ts',
+    'apps/editor/e2e/specs/agents/acpSideTask.spec.ts',
+  ])
+  assert.equal(plan.mode, 'specs')
+  assert.equal(plan.specs.length, 2)
 })
 
 test('plan: clean tree → full (turbo cache may still make it instant)', () => {
@@ -71,14 +83,11 @@ test('plan: spec lookalikes outside specs/ → full', () => {
   assert.equal(planChangedSpecs(['apps/editor/e2e/fixtures/smoke.fake.spec.ts']).mode, 'full')
   assert.equal(planChangedSpecs(['extensions/markdown/e2e/specs/smoke.m.spec.ts']).mode, 'full')
   assert.equal(planChangedSpecs(['apps/editor/e2e/specs/README.md']).mode, 'full')
+  assert.equal(planChangedSpecs(['apps/editor/e2e/specs/vim/helpers.ts']).mode, 'full')
 })
 
 test('plan: rename out of specs/ forces full via the old path', () => {
-  assert.equal(
-    planChangedSpecs(['apps/editor/e2e/specs/smoke.old.spec.ts', 'apps/editor/e2e/fixtures/x.ts'])
-      .mode,
-    'full',
-  )
+  assert.equal(planChangedSpecs([SPEC_OLD, 'apps/editor/e2e/fixtures/x.ts']).mode, 'full')
 })
 
 test('parseArgs defaults to root scope and e2e suite', () => {
@@ -100,8 +109,15 @@ test('parseArgs rejects unknown scope / suite values', () => {
 })
 
 test('parseArgs collects positional spec args, normalized to repo-relative', () => {
-  assert.deepEqual(parseArgs(['specs/smoke.foo.spec.ts', '--dry-run']).specs, [SPEC])
-  assert.deepEqual(parseArgs([SPEC, 'e2e/specs/smoke.bar.spec.ts']).specs, [SPEC, SPEC2])
+  assert.deepEqual(parseArgs(['specs/vim/foo.spec.ts', '--dry-run']).specs, [SPEC])
+  assert.deepEqual(parseArgs([SPEC, 'e2e/specs/remote/bar.spec.ts']).specs, [SPEC, SPEC2])
+})
+
+test('parseArgs accepts domain directories in every shorthand form', () => {
+  const dir = 'apps/editor/e2e/specs/vim'
+  for (const arg of ['specs/vim', 'specs/vim/', 'e2e/specs/vim', dir, 'specs\\vim\\']) {
+    assert.deepEqual(parseArgs([arg]).specs, [dir], arg)
+  }
 })
 
 test('parseArgs rejects unknown flags instead of silently ignoring them', () => {
@@ -109,10 +125,19 @@ test('parseArgs rejects unknown flags instead of silently ignoring them', () => 
 })
 
 test('normalizeSpecArg accepts the three path forms and backslashes', () => {
-  assert.equal(normalizeSpecArg('specs/smoke.foo.spec.ts'), SPEC)
-  assert.equal(normalizeSpecArg('e2e/specs/smoke.foo.spec.ts'), SPEC)
+  assert.equal(normalizeSpecArg('specs/vim/foo.spec.ts'), SPEC)
+  assert.equal(normalizeSpecArg('e2e/specs/vim/foo.spec.ts'), SPEC)
   assert.equal(normalizeSpecArg(SPEC), SPEC)
-  assert.equal(normalizeSpecArg('specs\\smoke.foo.spec.ts'), SPEC)
+  assert.equal(normalizeSpecArg('specs\\vim\\foo.spec.ts'), SPEC)
+})
+
+test('normalizeSpecArg accepts domain directories, trailing slash optional', () => {
+  const dir = 'apps/editor/e2e/specs/vim'
+  assert.equal(normalizeSpecArg('specs/vim'), dir)
+  assert.equal(normalizeSpecArg('specs/vim/'), dir)
+  assert.equal(normalizeSpecArg('e2e/specs/vim'), dir)
+  assert.equal(normalizeSpecArg('apps/editor/e2e/specs/vim'), dir)
+  assert.equal(normalizeSpecArg('specs\\vim\\'), dir)
 })
 
 test('normalizeSpecArg rejects paths outside core specs/ and non-spec files', () => {
@@ -121,9 +146,38 @@ test('normalizeSpecArg rejects paths outside core specs/ and non-spec files', ()
     'extensions/markdown/e2e/specs/smoke.m.spec.ts',
     'apps/editor/e2e/specs/README.md',
     'apps/editor/src/renderer/main.tsx',
+    'specs/',
+    'specs/../fixtures/x.spec.ts',
+    'apps/editor/e2e/specs/../../src/x.spec.ts',
   ]) {
-    assert.throws(() => normalizeSpecArg(bad), /not a core spec file/, bad)
+    assert.throws(() => normalizeSpecArg(bad), /not a core spec file or directory/, bad)
   }
+})
+
+test('specFilesIn expands a domain directory recursively and skips non-spec files', () => {
+  const specDir = mkTempDir('ue-e2e-specs-')
+  mkdirSync(join(specDir, 'nested'))
+  writeFileSync(join(specDir, 'a.spec.ts'), '')
+  writeFileSync(join(specDir, 'nested', 'b.spec.ts'), '')
+  writeFileSync(join(specDir, 'nested', 'helper.ts'), '')
+
+  const found = specFilesIn(specDir)
+    .map((p) => relative(specDir, p).split(sep).join('/'))
+    .sort()
+
+  assert.deepEqual(found, ['a.spec.ts', 'nested/b.spec.ts'])
+  assert.deepEqual(specFilesIn(join(specDir, 'a.spec.ts')), [join(specDir, 'a.spec.ts')])
+})
+
+test('specFilesIn of an emptied domain directory is empty (main rejects it)', () => {
+  const specDir = mkTempDir('ue-e2e-specs-')
+  writeFileSync(join(specDir, 'helper.ts'), '')
+  assert.deepEqual(specFilesIn(specDir), [])
+})
+
+test('toPlaywrightFilter: dirs get a trailing slash so vim/ does not also select vim2/', () => {
+  assert.equal(toPlaywrightFilter('apps/editor/e2e/specs/vim'), 'e2e/specs/vim/')
+  assert.equal(toPlaywrightFilter('apps/editor/e2e/specs/vim/a.spec.ts'), 'e2e/specs/vim/a.spec.ts')
 })
 
 // A green exit code is not proof that Playwright ran: on Windows an externally

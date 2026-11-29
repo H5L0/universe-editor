@@ -106,8 +106,8 @@ settings.json）。settings schema `enumItemLabels` 与面板（`workbench/agent
   - `workbench/agentSettings/claude/__tests__/PlanPermissionPanel.test.tsx`——三档渲染、只写 User 层、
     忽略 Project 值、跟随外部改动。
 - fork 单测 `vendor/claude-agent-acp/src/tests/create-session-options.test.ts`（settings 合并两条）。
-- e2e `apps/editor/e2e/specs/smoke.agentsPlanShellPermission.spec.ts`（桩按 `claude-code` 身份安装，
+- e2e `apps/editor/e2e/specs/agents/agentsPlanShellPermission.spec.ts`（桩按 `claude-code` 身份安装，
   canned 指令见 `src/test-fixtures/echoAgent.cjs`）：默认 skip 静默选 once、拒绝置顶仍然放行一次、
   无一次性选项回卡片、User 层 manual/auto 弹卡、Memory 层被忽略、非 Claude 身份不受影响、
-  子/主 agent 与各 marker 的 WebSearch 一律放行一次；`smoke.agentsPlanPermission.spec.ts` 守护
+  子/主 agent 与各 marker 的 WebSearch 一律放行一次；`agents/agentsPlanPermission.spec.ts` 守护
   `switch_mode` 的 `acp.plan.autoExecute` 倒计时不受 Skip 影响。

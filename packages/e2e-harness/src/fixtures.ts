@@ -347,7 +347,7 @@ export interface SharedE2EFixtures extends E2EFixtures {
   // Auto fixture (runs for every test even when unused): resets the shared
   // window before the body and asserts no Disposable leaks after it. Hanging the
   // gate here — rather than on `workbench` — means a spec that only pulls `page`
-  // or `electronApp` (e.g. smoke.startup) is still reset and still leak-checked.
+  // or `electronApp` (e.g. workbench/startup) is still reset and still leak-checked.
   _leakGate: void
 }
 

@@ -27,7 +27,7 @@ packages/
 | 加 StatusBar 条目 | `apps/editor/src/renderer/workbench/statusbar/` | `apps/editor/CLAUDE.md`（套路 E） | `addEntry` + accessor `update/dispose` 生命周期 |
 | 改 Vim 模式（分发 / surface / 编辑器内核 / 键位） | `workbench/vim/` + `services/vim/` + `workbench/editor/vim/` | `docs/development/vim-mode.md` | 入口 `ctrlNavigationRegistry`→`VimDispatcher`，分发顺序勿换；工作台键位走命令 id，编辑器内核走注册表 |
 | 加性能打点 / 启动耗时检测 | `apps/editor/src/shared/perf/marks.ts` + 打点处 | `apps/editor/CLAUDE.md`（套路 G） | `mark()` 打点 + `PerfMarks` 常量 + `ITimerService` 聚合 |
-| 加 E2E 冒烟场景 | `apps/editor/e2e/specs/` | `apps/editor/CLAUDE.md`（套路 F） | Playwright + `_electron`，通过 `window.__E2E__` 探针调服务；`@p0` 阻塞 CI |
+| 加 E2E 冒烟场景 | `apps/editor/e2e/specs/<领域>/` | `apps/editor/CLAUDE.md`（套路 F） | 按领域子目录、文件名不加 `smoke.` 前缀、优先级靠 tag；`@p0` 阻塞 CI |
 | 加 AI 供应商（provider） | `apps/editor/src/main/services/ai/providers/` | `apps/editor/CLAUDE.md`（套路 I） | 实现 `IAiModelProvider` + 一行 `registerProvider`；密钥存 `aiSettings.json`（明文 + `chmod 0600`），绝不进日志/AI Debug，UI 一律掩码 |
 | 加 platform 内核 API（DI/Event/Command） | `packages/platform/src/` | `packages/platform/CLAUDE.md` | **必须**在 `packages/platform/src/index.ts` re-export |
 | 改 URI 编解码 / 路径助手（内核与插件 SDK 共用） | `packages/primitives/src/` | `packages/primitives/CLAUDE.md` | 零依赖红线（禁 node 内置/electron/其它 workspace 包，`pnpm primitives-deps:check` 守护）；`toString()` 输出必须逐字节不变；两份实现的差异（`fsPath` 策略、`$mid`、`strict`）是设计不是 bug |
@@ -50,9 +50,9 @@ pnpm check        # 快速校验：docs/敏感串/skills/knowledge 检查 + lint
                   #   配置类/上游包变更 → turbo 全量兜底
 pnpm check:full   # 全量校验（lint + typecheck + test + build），大改动/发版前用
 pnpm test:changed # 只跑 git 变更涉及的测试（全是测试文件才 targeted，混入源码则该域全量；`--base main` 看整分支）
-pnpm e2e:smoke    # 只跑 @p0 核心冒烟（约 30 用例），交互改动的快速 e2e 验证
+pnpm e2e:smoke    # 只跑 @p0 核心冒烟，交互改动的快速 e2e 验证
 pnpm e2e          # 端到端测试（未提交改动仅含 e2e spec 时自动只跑改动文件；UNIVERSE_E2E_FULL=1 强制全量）
-                  #   显式指定：pnpm e2e specs/a.spec.ts specs/b.spec.ts（位置参数可多个）；含 @regression 用 pnpm e2ea
+                  #   显式指定：pnpm e2e specs/<领域> specs/<领域>/a.spec.ts（可多个文件/目录）；含 @regression 用 pnpm e2ea
 ```
 
 ## 跨包共同约定
@@ -110,9 +110,9 @@ Prettier：无分号、单引号、`trailingComma: all`、宽度 100。默认不
 
 - 完成功能后按改动范围分级验证（命令输出较多，执行时请仅截取错误内容）。完备性由 CI 兜底（全量 lint/typecheck/test + affected e2e 矩阵），本地分级是提速不是放水：
   - 任何改动收尾：总是用 `pnpm check`（自动快速路径；要全量用 `pnpm check:full`）
-  - 涉及编辑器交互逻辑：明确知道影响面时先 `pnpm e2e specs/<相关>.spec.ts` 定向验证，再用 `pnpm e2e:smoke` 跑 @p0 冒烟
+  - 涉及编辑器交互逻辑：明确知道影响面时先 `pnpm e2e specs/<领域>` 定向验证，再用 `pnpm e2e:smoke` 跑 @p0 冒烟
   - 大重构 / 跨包改动 / 需要回归整体功能：`pnpm e2e` 跑全量；含 bug 守护回归用 `pnpm e2ea`
-  - e2e 一律走 `pnpm e2e` / `pnpm e2ea`（位置参数可给多个 spec）：裸 `playwright test` 只在 cwd 找 config，找不到就跳过 globalSetup，丢 tag 过滤/预检/构建守卫，WSL 下窗口还弹到 Windows 桌面（见 `docs/development/wsl-e2e.md`）
+  - e2e 一律走 `pnpm e2e` / `pnpm e2ea`（可给多个文件或领域目录）：裸 `playwright test` 只在 cwd 找 config，找不到就跳过 globalSetup，丢 tag 过滤/预检/构建守卫，WSL 下窗口还弹到 Windows 桌面（见 `docs/development/wsl-e2e.md`）
 - 编码约定：项目仍在开发阶段，功能迭代不考虑向后兼容；注释只在「为什么」非显然时写一行（优先命名/结构自解释）；关键逻辑加调试输出；避免重复代码、优先复用；修 bug 先写测试复现；完成新功能仅在非常必要时才更新 CLAUDE.md。
 - **改动了用户可见功能（命令名、快捷键、界面文案、交互流程等）时，检查 `docs/user/` 下是否有对应文档需要同步更新**；用户文档的内部链接由 `pnpm docs:check` 校验（已接入 CI），不要留死链
 - 对于开发者需要关注的功能，包括但不限于 AI 使用规范，编码，测试，发布，检查 `docs/development` 是否有对应文档需要更新

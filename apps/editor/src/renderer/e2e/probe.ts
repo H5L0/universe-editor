@@ -420,7 +420,7 @@ async function getCompletionLabels(
 
 /** FNV-1a（UTF-16 码元，32 位）。刻意不用 `crypto.subtle.digest`：那要先整体编码成字节，等于给
  *  可能上兆的缓冲区再复制一份，而这个指纹的意义正是「比一次大缓冲区只要一趟、零分配」。spec 侧
- *  有一份同样的循环，两边由 `smoke.docSyncExternalReload.spec.ts` 的手写字面量钉住。 */
+ *  有一份同样的循环，两边由 `editor/docSyncExternalReload.spec.ts` 的手写字面量钉住。 */
 function fnv1a(text: string): number {
   let hash = 0x811c9dc5
   for (let i = 0; i < text.length; i++) {

@@ -92,4 +92,4 @@
 
 ## e2e 注意
 
-`smoke.extensionsGallery.spec.ts` 必须 `beforeEach` 关掉 `extensions.autoCheckUpdates`：30s 首次检查可能在 spec 中途落地并偷偷装上更新（**这是本功能最可能的 CI flake 源**）。探针 `runExtensionsUpdateCycle(auto?)` 确定性驱动一个周期；`installGalleryExtension` 现顺带把 publisher 记进 `extensions.trustedPublishers`（否则 facade 的更新路径会弹信任框卡死 spec）。
+`apps/editor/e2e/specs/extensions/extensionsGallery.spec.ts` 必须 `beforeEach` 关掉 `extensions.autoCheckUpdates`：30s 首次检查可能在 spec 中途落地并偷偷装上更新（**这是本功能最可能的 CI flake 源**）。探针 `runExtensionsUpdateCycle(auto?)` 确定性驱动一个周期；`installGalleryExtension` 现顺带把 publisher 记进 `extensions.trustedPublishers`（否则 facade 的更新路径会弹信任框卡死 spec）。

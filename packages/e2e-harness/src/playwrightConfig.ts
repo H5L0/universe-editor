@@ -172,7 +172,7 @@ export function defineE2EConfig(options: E2EConfigOptions = {}): PlaywrightTestC
     // A fullyParallel suite must keep its specs order-independent (per-test
     // mkdtemp workspaces, fixtures reload/reset between tests); a file that DOES
     // share module-level resources across its tests opts out via
-    // test.describe.configure({mode:'default'}) (see smoke.update.spec.ts —
+    // test.describe.configure({mode:'default'}) (see workbench/update.spec.ts —
     // fixed feed port + shared dev-app-update.yml).
     fullyParallel: options.fullyParallel ?? false,
     reporter: reporters,

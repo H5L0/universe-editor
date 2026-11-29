@@ -26,7 +26,7 @@ Peek References 弹窗**左侧预览 blank**（点 CodeLens "N references" 路�
 }
 ```
 
-让容器填满恒定可靠的 slot，切断「容器尺寸依赖内容」这条反馈边；observer 保留但恒测 552 × 满高。护栏：`apps/editor/e2e/specs/smoke.peekPreview.spec.ts`（首个引用跨文件，断言 preview 宽高**双维都不塌**）。
+让容器填满恒定可靠的 slot，切断「容器尺寸依赖内容」这条反馈边；observer 保留但恒测 552 × 满高。护栏：`apps/editor/e2e/specs/editor/peekPreview.spec.ts`（首个引用跨文件，断言 preview 宽高**双维都不塌**）。
 
 ## 通用教训
 
@@ -58,7 +58,7 @@ host 编辑器加 `automaticLayout` 会经 `getRawOptions` 渗到所有嵌入编
 
 - 【规范】`editor.addCommand(...)` 注册在**共享的 StandaloneKeybindingService** 上、**没有编辑器作用域**——在任意 Monaco 编辑器里按该键都会触发。ACP 输入框曾用它绑 Enter 提交：打开/恢复一个 session editor 后，所有编辑器的 Enter 都被吞。`.md` 免疫是假象（`markdown.editing.onEnter` weight 300 在全局分发器先认领 Enter），`.ts` 依赖 Monaco 默认 Enter 才被劫持。
 - 正解：编辑器局部键一律走**作用域化的 DOM capture keydown**（`dom = ed.getContainerDomNode()` + `addEventListener('keydown', h, true)`，与既有 ArrowUp/Tab 处理同址）；处理函数返回 false 时**不 `preventDefault`**，让原生 Enter 插入换行（fall-through，不 trigger）。
-- 守护：`apps/editor/e2e/specs/smoke.agentsPromptEnterLeak.spec.ts`（@p1/@regression——开 .ts 按 Enter → 开 session editor → 切回 .ts 断言 Enter 仍插换行；已验证旧代码下该 spec 正确失败）。
+- 守护：`apps/editor/e2e/specs/agents/agentsPromptEnterLeak.spec.ts`（@p1/@regression——开 .ts 按 Enter → 开 session editor → 切回 .ts 断言 Enter 仍插换行；已验证旧代码下该 spec 正确失败）。
 - 姊妹线：skill `register-monaco-command` 是反向流程（把 Monaco 命令**接进**命令面板）；「只该在本编辑器生效」的键位不要用它。
 
 ## peek 引用树的裸键方向导航（`h/j/k/l`）
@@ -87,4 +87,4 @@ host 编辑器加 `automaticLayout` 会经 `getRawOptions` 渗到所有嵌入编
 
 - `apps/editor/src/renderer/services/acp/cases-prompt-images.md` —— 图片输入三入口、paste 监听的宿主+capture 落点。
 - `apps/editor/src/renderer/services/acp/cases-prompt-input-monaco.md` —— prompt 输入框的 Monaco 集成与局部键位分发。
-- `apps/editor/e2e/specs/smoke.peekPreview.spec.ts`（布局护栏）、`smoke.agentsPromptEnterLeak.spec.ts`（addCommand 全局泄漏护栏）。
+- `apps/editor/e2e/specs/editor/peekPreview.spec.ts`（布局护栏）、`agents/agentsPromptEnterLeak.spec.ts`（addCommand 全局泄漏护栏）。

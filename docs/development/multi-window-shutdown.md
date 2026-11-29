@@ -84,4 +84,4 @@ macOS `Cmd+Q`、扩展/系统触发的 `app.quit()` 不会经过 `IWindowsServic
 - `apps/editor/src/main/services/sessionSwitcher/sessionSwitcherMainService.ts` — `summarizeRunningSessionsForPrompt`。
 - `apps/editor/src/renderer/contributions/SessionShutdownParticipant.ts` — 三种文案变体、详情列表、主按钮按动作命名、回执。
 - 测试：`windowMainService.test.ts`（requester 路由、单飞、闸门、ack 后等待、发起窗口销毁）、`sessionSwitcherMainService.test.ts`（分组纯函数）、`SessionShutdownParticipant.test.ts`（文案/回执/skip/E2E）。
-- E2E：`apps/editor/e2e/specs/smoke.windows.spec.ts` 的 `Exit closes every window` 从第二个窗口发起退出。
+- E2E：`apps/editor/e2e/specs/window/windows.spec.ts` 的 `Exit closes every window` 从第二个窗口发起退出。

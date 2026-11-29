@@ -15,7 +15,7 @@ description: 诊断并修复 CI 偶发、本地稳过的 Playwright e2e 失败�
 2. **读 call log 失败形态**：count **波动**=背景元素间歇出现（噪音污染全局 count）；count/received **稳定停错值**=被测对象自身没就位（真回归/定时器没触发/fire-once 空转）；`waiting for locator` 恒 0=渲染没发生/探针没触发/选择器错；timeout 且无元素=往前看前置步骤；**元素 visible 但 click 超时 + `... intercepts pointer events`=被兄弟元素遮挡**（hit-target 检查走 elementFromPoint，水平布局溢出时常见，见案例 42）。
 3. **已知噪音源**：extension host 偶发崩溃（`ExtensionHostClientService._handleCrash` 发背景 toast + error 日志）；renderer 定时器竞态（auto-hide/auto-read 在 CI 晚几百 ms）。
 4. **最小且鲁棒的修复**（优先对齐同文件已鲁棒化的兄弟断言——同文件内有的步骤已加固、有的还裸，后者是遗留薄弱点）：噪音污染**列表**→`.filter({hasText:'<被测唯一文案>'})` 收敛；噪音污染**全局单值/一次性状态**→从源头禁用无关子系统（先 grep 确认无 spec 依赖）；定时器/异步竞态→`expect.poll`/`toHaveCount({timeout})`，少用固定 `waitForTimeout`+硬断言；纯环境型→别强改产品，记录案例库。
-5. **验证**：诊断前先确认产物链是新的（`pnpm build`；手跑单 LSP spec 还需 `pnpm ext:build`+`extension-host/dist`+`vendor/typescript-language-server`，缺→符号空/探针缺=产物问题非回归）。`UNIVERSE_E2E_NO_TAG_FILTER=1 pnpm --filter @universe-editor/editor exec playwright test e2e/specs/<spec>.ts [--repeat-each=5]`（cwd 落在 apps/editor，会命中该目录的转发 config 从而套用默认 tag 过滤——不带 `NO_TAG_FILTER` 时全 `@regression` 的 spec 会直接报 “No tests found”，看着像路径写错）；全量 `pnpm e2e`（输出多，只截错误）。本地无法复现 CI 噪音是常态——目标是“鲁棒化没破坏 happy path”。
+5. **验证**：诊断前先确认产物链是新的（`pnpm build`；手跑单 LSP spec 还需 `pnpm ext:build`+`extension-host/dist`+`vendor/typescript-language-server`，缺→符号空/探针缺=产物问题非回归）。`UNIVERSE_E2E_NO_TAG_FILTER=1 pnpm --filter @universe-editor/editor exec playwright test e2e/specs/<领域>/<spec>.spec.ts [--repeat-each=5]`（cwd 落在 apps/editor，会命中该目录的转发 config 从而套用默认 tag 过滤——不带 `NO_TAG_FILTER` 时全 `@regression` 的 spec 会直接报 “No tests found”，看着像路径写错）；全量 `pnpm e2e`（输出多，只截错误）。本地无法复现 CI 噪音是常态——目标是“鲁棒化没破坏 happy path”。
 6. **沉淀**：把“失败形态→根因→修法”追加到 `references/cases.md`（**信号行必填**），并在下方「案例索引」补一行。这是本 skill 长期价值所在。
 
 ## 案例索引（按失败信号速查，命中后去 `references/cases.md` 读详情）
@@ -26,7 +26,7 @@ description: 诊断并修复 CI 偶发、本地稳过的 Playwright e2e 失败�
 - `expect.poll` 里 `keyboard.press` 后 received 稳定错值=盲按污染被测对象 → 案例 5
 - `Execution context was destroyed ... navigation`（fire 后页面 reload/导航再 evaluate）→ 案例 6；冷启动首个裸 evaluate、无任何导航/崩溃（utility world 销毁，挂 CDP 后不复现）→ 案例 58；`Resulting promise was garbage collected` 栈在 evaluateWhenRestored 内（同竞态第二种消息变体击穿只认 destroyed 的守卫，retry 救不回≠非瞬时竞态）→ 案例 78
 - 冷启动首 poll 恒 `""`：局部硬编码 timeout 盖 CI 分档 / 首 poll 漏带大 timeout → 案例 7/25/31
-- `EBUSY/EPERM rmdir` 栈在 teardown=Windows 文件锁 → 案例 8；`ENOTEMPTY`+`.json.tmp`=storage 原子写竞态 → 案例 17；EPERM/EBUSY 在 test body finally 删「app 打开/watch 的目录」+retry 救不回=app/daemon 还活着（fixture teardown 在 finally 之后），用 harness `scratchDir` 排到 closeApp 后 → 案例 77（本地 smoke.* 冷启那批已迁，判据与 shared fixture 例外见 77b）
+- `EBUSY/EPERM rmdir` 栈在 teardown=Windows 文件锁 → 案例 8；`ENOTEMPTY`+`.json.tmp`=storage 原子写竞态 → 案例 17；EPERM/EBUSY 在 test body finally 删「app 打开/watch 的目录」+retry 救不回=app/daemon 还活着（fixture teardown 在 finally 之后），用 harness `scratchDir` 排到 closeApp 后 → 案例 77（本地冷启那批已迁，判据与 shared fixture 例外见 77b）
 - `runCommand`+`expect.poll` 分离、received 卡死初值=fire-once 在就位前空转 → 案例 9
 - click 把状态切离默认后 received 恒卡默认值=mount 后 fire-and-forget reconcile 迟到覆盖 → 案例 27
 - 上轮修完形态变了仍挂=只治了表象，复合根因继续剥 → 案例 11/30/40
@@ -119,7 +119,7 @@ description: 诊断并修复 CI 偶发、本地稳过的 Playwright e2e 失败�
 - 标题栏下拉按 Escape 不关、received 恒 1 且 retry 同形态、失败提交与被测模块无关=全局键位在 document **capture** 阶段命中即 `stopPropagation`，弹窗只在 window 冒泡监听收不到；改成打开中的菜单在 window capture 抢占该键，并用「开编辑器后点击 + Escape」做确定性回归 → 案例 118
 
 ## 关键参考路径
-- `apps/editor/e2e/specs/` —— 所有 e2e spec；`@p0` 阻塞 CI，`@p1` 次级
+- `apps/editor/e2e/specs/<领域>/` —— 按领域分目录的 e2e spec（文件名不带 `smoke.` 前缀，优先级靠 tag；共享 helper 在 `apps/editor/e2e/pages/`）；`@p0` 阻塞 CI，`@p1` 次级
 - `apps/editor/e2e/fixtures/electronApp.ts` —— `workbench` fixture、`runCommand`/`waitForRestored`/`statusBar` 封装、`closeApp`
 - `apps/editor/src/renderer/e2e/probe.ts` —— `window.__E2E__` 探针
 - `apps/editor/src/renderer/services/extensions/ExtensionHostClientService.ts` —— ext host 崩溃→通知（CI 噪音主源）

@@ -617,7 +617,7 @@ Swarm 写操作由 Agent 通过 skill 自带的 CLI 完成（模板见 `docs/use
 - 会话启动测试用 `inMemoryAcpPair` 或假 session（见 `services/acp/CLAUDE.md` 测试套路）。
 - Swarm CLI 模板的单测在 `scripts/swarm/__tests__/swarm-cli.test.mjs`（`pnpm test:scripts`），覆盖参数解析、p4 ticket → Basic 头、投票版本选择、approve 守卫、「ticket 不出现在任何输出」的 RED LINE，以及两条超时路径（p4 `spawnSync` ETIMEDOUT / 被信号终止、fetch `AbortSignal.timeout` 超时只报 method + path）。
 
-E2E：`apps/editor/e2e/specs/triggers.spec.ts`（`@p0` 冒烟 + 一条 `@regression`）覆盖本地手动事件路径（含 poll 源手动预览：真实取数 → QuickPick 选条目 → 运行带 `<event-data>` → 选中条目写入 `processed`）；`apps/editor/e2e/specs/triggerManager.spec.ts`（`@p1`）覆盖管理器：命令打开的单例 tab、列表行、行内恢复 / 暂停、组折叠与状态筛选、配置表单写回（注释保留 + 保存后回到待确认）、常驻状态栏条目（待确认时 `$(zap) N` + tooltip 摘要）及点击打开、一次真实运行后的运行历史行；另有一条 `@regression` 覆盖“打开工作区时无 `triggers.json`、之后写入文件、空状态重新扫描后出现且仍待确认”。`apps/editor/e2e/specs/remote.triggers.spec.ts`（`@regression`，`UNIVERSE_REMOTE_SERVER_CMD` 直连，参考 `remote.acp.spec.ts`）覆盖远程工作区的触发器主链路：manual 事件运行、真实 poll 命令（基线 + 下一间隔产生运行）、远端 runDir 创建与报告读取，以及未信任远程工作区完全不执行 poll 命令。断连 / deferred 语义由单元测试覆盖。本地场景包括：
+E2E：`apps/editor/e2e/specs/triggers/triggers.spec.ts`（`@p0` 冒烟 + 一条 `@regression`）覆盖本地手动事件路径（含 poll 源手动预览：真实取数 → QuickPick 选条目 → 运行带 `<event-data>` → 选中条目写入 `processed`）；`apps/editor/e2e/specs/triggers/triggerManager.spec.ts`（`@p1`）覆盖管理器：命令打开的单例 tab、列表行、行内恢复 / 暂停、组折叠与状态筛选、配置表单写回（注释保留 + 保存后回到待确认）、常驻状态栏条目（待确认时 `$(zap) N` + tooltip 摘要）及点击打开、一次真实运行后的运行历史行；另有一条 `@regression` 覆盖“打开工作区时无 `triggers.json`、之后写入文件、空状态重新扫描后出现且仍待确认”。`apps/editor/e2e/specs/remote/triggers.spec.ts`（`@regression`，`UNIVERSE_REMOTE_SERVER_CMD` 直连，参考 `remote/acp.spec.ts`）覆盖远程工作区的触发器主链路：manual 事件运行、真实 poll 命令（基线 + 下一间隔产生运行）、远端 runDir 创建与报告读取，以及未信任远程工作区完全不执行 poll 命令。断连 / deferred 语义由单元测试覆盖。本地场景包括：
 
 - 没有 `.universe-editor/triggers.json` 时不列出任何触发器、不创建会话；
 - 写文件后经 `openConfig` 登记工作区；或打开管理器对当前工作区重扫（文件存在才登记，不存在只跳过、不创建）；
@@ -644,8 +644,8 @@ E2E：`apps/editor/e2e/specs/triggers.spec.ts`（`@p0` 冒烟 + 一条 `@regress
 
 ```bash
 pnpm check
-pnpm e2e specs/triggers.spec.ts specs/triggerManager.spec.ts
-pnpm e2ea specs/remote.triggers.spec.ts
+pnpm e2e specs/triggers/triggers.spec.ts specs/triggers/triggerManager.spec.ts
+pnpm e2ea specs/remote/triggers.spec.ts
 pnpm e2e:smoke
 ```
 
@@ -667,7 +667,7 @@ pnpm e2e:smoke
 - **登记表是本机状态**：`workspaces.json` 不入库；换机器后需要重新打开工作区、打开管理器（会重扫当前工作区）或执行 `openConfig` 才会重新登记。工作区目录被删除时调度器保留登记但跳过（日志告警），可用 `removeWorkspace` 清理。远程工作区的连接状态与运行目录也不入库，由本机与远端 server 各自维护。
 - **手动预览与自动 poll 存在非原子竞态**：预览后、用户选择前，自动轮询可能已消费同一条目；此时 `sourceKey` 已是 `processed`，手动运行不会再标记，但事件仍以 `manual:` 运行（用户显式操作优先）。预览不改变自动轮询节奏，`isPolling` 检查与 fetch 启动之间也仍有极小窗口。
 - **手动事件被运行期丢弃不回滚 `sourceKey`**：队列 overflow、启动前 not-runnable 等路径只 `forget` 事件 key，已消费的 poll 条目保持已处理（「已消费即消费」）；只有 pending 负载写盘失败会同时回滚两者。
-- **e2e 覆盖范围有限**：本地 `triggers.spec.ts` 覆盖 manual / 激活闸门（同时覆盖高权限模式）/ 非法配置 / 暂停拒绝；`triggerManager.spec.ts` 覆盖管理器单例、列表、暂停开关、配置写回、状态栏与运行历史；远程 `remote.triggers.spec.ts` 用直连 server 覆盖 manual 运行、真实 poll（含未信任工作区零执行）、runDir 与报告主链路（断连 / deferred 走单测）。schedule / event 的定时与外部依赖仍靠单测（假时钟 / 假 fetcher / 假 reporter），没有真实端到端用例。
+- **e2e 覆盖范围有限**：本地 `triggers/triggers.spec.ts` 覆盖 manual / 激活闸门（同时覆盖高权限模式）/ 非法配置 / 暂停拒绝；`triggers/triggerManager.spec.ts` 覆盖管理器单例、列表、暂停开关、配置写回、状态栏与运行历史；远程 `remote/triggers.spec.ts` 用直连 server 覆盖 manual 运行、真实 poll（含未信任工作区零执行）、runDir 与报告主链路（断连 / deferred 走单测）。schedule / event 的定时与外部依赖仍靠单测（假时钟 / 假 fetcher / 假 reporter），没有真实端到端用例。
 
 ## 19. 关键参考路径
 

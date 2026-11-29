@@ -1,7 +1,7 @@
 /*---------------------------------------------------------------------------------------------
  *  Cold-launch fixture for the phone delivery suite: the real git extension plus the
  *  gateway, because delivery drives `git.agentDelivery.*` through the extension host.
- *  A dedicated port and pairing code keep it independent from mobile.gateway.spec.ts
+ *  A dedicated port and pairing code keep it independent from mobile/gateway.spec.ts
  *  when Playwright runs both files in parallel.
  *--------------------------------------------------------------------------------------------*/
 

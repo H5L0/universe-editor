@@ -50,4 +50,4 @@ renderer OOM 是「堆在被压垮之前没有观测」的那类事故：rendere
 ## 其它
 
 - 后续用本 skill，发现新经验按「判定流程」第 5 步同步更新 `references/cases.md` 与上面的索引。
-- 本 skill 只做**读法与定性**；修完之后的验证走 `pnpm check` 与对应 e2e（如 `smoke.memoryPressure.spec.ts`）。
+- 本 skill 只做**读法与定性**；修完之后的验证走 `pnpm check` 与对应 e2e（如 `diagnostics/memoryPressure.spec.ts`）。

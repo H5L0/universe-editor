@@ -128,8 +128,8 @@ renderer 未捕获异常 / 服务埋点                main 进程异常
 - renderer 客户端：`src/renderer/services/telemetry/__tests__/telemetryClientService.test.ts`。
 - 崩溃恢复 / 诊断：`windowMainService.test.ts`（crash recovery 组）、`diagnosticsMainService.test.ts` / `diagnosticsReport.test.ts`、`AbnormalExitNotificationContribution.test.ts`。
 - 异常退出取证三件套：`src/main/__tests__/werForensics.test.ts`（1001 按 `EventData[2]` 分类、认不出的事件名不升级、真机 23 字段 payload 的残留路径不得进 detail、`undefined` 与 `[]` 的契约）、`exitSceneForensics.test.ts`（真机形态回放 / 字节与行数两种截断 / `rotated` 回退 / 跨午夜 / pid 回收 / 阈值取首个 / 五种命令行形状脱敏）、`abnormalExitConclusion.test.ts`（无原生死亡证据一律 `indeterminate` 且只列举死因；退出码 1 → `external-kill`、已知 NTSTATUS → `native-death`、0 但哨兵未清 → `exit-zero`、缺失 → 说明整树被杀/关机/断电；`could not be read` 与 `no crash/hang/WER event` 分开；泄漏预警不得成为崩溃证据；**末次采样已回落时不得说 still over its line**、内存条款不得出现死因措辞；同形态不同时间戳与内存值产生**同一** `record`）。退出码读写：`mainExitForensics.test.ts`（映射 / 十六进制重算 / 畸形记录拒绝）与 `mainExitWatchdog.test.ts`（Windows-only，真实 detached watchdog + `taskkill /F` 拿到 1、NTSTATUS 保持无符号）。
-- E2E：`e2e/specs/smoke.errorSink.spec.ts`（renderer 抛错落 jsonl + 命令导出诊断包）。
-- 系统内存采样（提交/物理，日志与诊断包共用一份缓存）：`src/main/services/diagnostics/__tests__/systemMemorySampler.test.ts`；受控堆快照的策略/编排/文案/菜单另见 [memory-pressure.md](memory-pressure.md) 的验证清单（`heapSnapshotPolicy.test.ts` / `heapSnapshotController.test.ts` / `heapSnapshotMessages.test.ts` / `HeapSnapshotNotificationContribution.test.ts` / `helpActions.test.ts` 与 e2e `smoke.heapSnapshot.spec.ts`）。
+- E2E：`e2e/specs/diagnostics/errorSink.spec.ts`（renderer 抛错落 jsonl + 命令导出诊断包）。
+- 系统内存采样（提交/物理，日志与诊断包共用一份缓存）：`src/main/services/diagnostics/__tests__/systemMemorySampler.test.ts`；受控堆快照的策略/编排/文案/菜单另见 [memory-pressure.md](memory-pressure.md) 的验证清单（`heapSnapshotPolicy.test.ts` / `heapSnapshotController.test.ts` / `heapSnapshotMessages.test.ts` / `HeapSnapshotNotificationContribution.test.ts` / `helpActions.test.ts` 与 e2e `diagnostics/heapSnapshot.spec.ts`）。
 
 ## 关键文件
 

@@ -130,11 +130,11 @@
 
 ## E2E
 
-install 命令走文件对话框，无法直接驱动，故加探针直调服务：
+install 命令走文件对话框，无法驱动，故加探针直调服务：
 
 - 契约 `shared/e2e/contract.ts`：`installVsixExtension` / `uninstallExtension` / `getInstalledExtensionIds`；实现 `renderer/e2e/probe.ts`。
-- spec `e2e/specs/smoke.extensions.spec.ts`（@p1；装卸那条打 `@regression`，tag 语义见 `apps/editor/e2e/CLAUDE.md`）。
-- 市场链路 e2e：`smoke.extensionsGallery.spec.ts`（@p1，文件内串行）——beforeAll 现场生成 Ed25519 密钥对、真跑 `publish.mjs` + `server.mjs`，app 经 `UNIVERSE_GALLERY_URL` + `UNIVERSE_GALLERY_SIGNING_KEYS` 指向该实例。**更新用例的前置（必须关掉自动检查）见 [cases-extensions-updates.md](cases-extensions-updates.md)。**
+- spec `specs/extensions/extensions.spec.ts`（@p1；装卸那条打 `@regression`，tag 语义见 `e2e/CLAUDE.md`）。
+- 市场链路 e2e：`apps/editor/e2e/specs/extensions/extensionsGallery.spec.ts`（@p1，文件内串行）——beforeAll 现场生成 Ed25519 密钥对、真跑 `publish.mjs` + `server.mjs`，app 经 `UNIVERSE_GALLERY_URL` + `UNIVERSE_GALLERY_SIGNING_KEYS` 指向该实例。**更新用例的前置（必须关掉自动检查）见 [cases-extensions-updates.md](cases-extensions-updates.md)。**
 
 ## 验证
 
@@ -142,7 +142,7 @@ install 命令走文件对话框，无法直接驱动，故加探针直调服务
 pnpm --filter @universe-editor/extension-gallery test      # 市场协议 codec
 pnpm --filter @universe-editor/extension-packaging test    # VSIX 读取 + zip-slip
 cd apps/editor && pnpm exec vitest run extensionManagementService ExtensionsWorkbenchService
-pnpm e2e specs/smoke.extensions.spec.ts
+pnpm e2e specs/extensions/extensions.spec.ts
 ```
 
 > 改用户可见行为（命令名/市场交互/文案）时，同步 `docs/user/zh-CN/customization/extensions.md`。e2e 跑 `out/` 产物，改 renderer/main/probe 后必先 `pnpm --filter editor build`。

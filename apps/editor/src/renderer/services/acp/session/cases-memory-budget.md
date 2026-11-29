@@ -48,4 +48,4 @@
 
 - `AcpSession.liveBudget.test.ts`：trim 后 `_residentBytes === _measureResidentBytes()`；trim 掉的子代理消息同时丢 `live`；children 用例守递归度量/递归修剪。
 - `sessionChangeTracker.test.ts`：每会话/全局预算、加载剪枝、降级行为。
-- 相关 e2e：`smoke.agentStreamMemory.spec.ts`（`mdparse`/`mdreseal`/`childchunks` 的算法形状，不断言墙钟或 MB）。
+- 相关 e2e：`diagnostics/agentStreamMemory.spec.ts`（`mdparse`/`mdreseal`/`childchunks` 的算法形状，不断言墙钟或 MB）。

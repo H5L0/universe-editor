@@ -126,7 +126,7 @@ schema 定义在 `contributions/InlineCompletionConfigurationContribution.ts`（
 
 ## e2e 与探针
 
-e2e（`apps/editor/e2e/specs/smoke.inlineCompletion.spec.ts`，@p1，用 sharedApp 复用实例）覆盖：四命令已注册 + **`installFakeInlineCompletion('WORLD')` → 触发 → 轮询 `getActiveInlineSuggestionText()` 出现 → 按 Tab → 文档插入 → ghost 消失**、`alt+\` 解析到 trigger、标题栏 AI 按钮可见、快速设置里 inline toggle 随 toggle 命令翻转（`aria-checked`）。
+e2e（`apps/editor/e2e/specs/ai/inlineCompletion.spec.ts`，@p1，用 sharedApp 复用实例）覆盖：四命令已注册 + **`installFakeInlineCompletion('WORLD')` → 触发 → 轮询 `getActiveInlineSuggestionText()` 出现 → 按 Tab → 文档插入 → ghost 消失**、`alt+\` 解析到 trigger、标题栏 AI 按钮可见、快速设置里 inline toggle 随 toggle 命令翻转（`aria-checked`）。
 
 探针（`renderer/e2e/probe.ts`，签名在 `shared/e2e/contract.ts`）：`installFakeInlineCompletion(text)`（在活跃 Monaco 上注册恒定返回的假 provider，绕开 AI；非 FileEditor 返回 false；幂等替换）、`getActiveInlineSuggestionText()`（读 controller `primaryGhostText` 各 part 拼接，无则 undefined）。**改 Tab 接受链路务必跑这条 e2e**。
 
@@ -142,4 +142,4 @@ e2e（`apps/editor/e2e/specs/smoke.inlineCompletion.spec.ts`，@p1，用 sharedA
 - `apps/editor/src/renderer/workbench/editor/FileEditor.tsx` —— 装配/dispose 两个 bridge
 - `apps/editor/src/renderer/contributions/ContextKeyContribution.ts` —— 建全局 `inlineSuggestionVisible` key
 - `apps/editor/src/renderer/main.tsx` —— DI 注册 InlineCompletionService
-- `apps/editor/e2e/specs/smoke.inlineCompletion.spec.ts` + `renderer/e2e/probe.ts` + `shared/e2e/contract.ts` —— e2e 与探针
+- `apps/editor/e2e/specs/ai/inlineCompletion.spec.ts` + `renderer/e2e/probe.ts` + `shared/e2e/contract.ts` —— e2e 与探针

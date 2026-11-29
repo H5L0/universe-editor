@@ -11,7 +11,7 @@
  *      `_meta.claudeCode.toolName = 'mcp__<server>__<tool>'`;
  *    - ends the turn.
  *
- *  Used by smoke.mcpServers.spec to verify the full cross-process MCP data path
+ *  Used by agents/mcpServers.spec.ts to verify the full cross-process MCP data path
  *  (agent → extNotification → AcpSessionService → session.mcpServers / StatusBar
  *  tooltip / MCP view) over a real stdio pipe.
  *

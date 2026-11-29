@@ -538,7 +538,7 @@ jobs:
       - name: Install Playwright browser (Chromium headless shell)
         run: pnpm --filter @universe-editor/editor exec playwright install --only-shell chromium
 
-      # The core suite's scoped fixtures (smoke.peekPreview / smoke.outline) drive
+      # The core suite's scoped fixtures (editor/peekPreview / outline/outline) drive
       # a real tsserver via the typescript extension, whose vendored
       # typescript-language-server lives OUTSIDE the pnpm workspace (installed via
       # npm). Without it those specs see empty symbols. Install just this vendor —

@@ -2,12 +2,12 @@
 
 ## 自启动 spec
 
-需要完全掌控启动参数（多窗口、二次启动）的用例用 harness 导出的 `launchElectron`（`_electron.launch` 的包装，对 CI 环境瞬时的 `Process failed to launch` 自带重试，见 `smoke.editorRestore.spec.ts`；**不要**再裸调 `_electron.launch`）。此时：
+需要完全掌控启动参数（多窗口、二次启动）的用例用 harness 导出的 `launchElectron`（`_electron.launch` 的包装，对 CI 环境瞬时的 `Process failed to launch` 自带重试，见 `editor/editorRestore.spec.ts`；**不要**再裸调 `_electron.launch`）。此时：
 
 - 必须先解构去掉 `ELECTRON_RUN_AS_NODE`（Claude Code shell 注入，会让 Electron 退化成纯 Node 拒绝 Chromium flag）——照抄 fixture 里的 `const { ELECTRON_RUN_AS_NODE: _ignored, ...inheritedEnv } = process.env`。
 - 自己 new 出来的窗口 fixture 不管，收尾要手动对**每个活窗口** `expectNoLeaks(page)` + `closeApp(app)`（都从 `WorkbenchPO.js` / `electronApp.js` 导出）。
 
-两套 fixture 都统一：pin `workbench.language=en-US`（断言确定性）、`update.mode=manual`（更新状态机默认 idle）、标记 `welcome.agentOnboarding.seen=true`（默认布局确定）。要覆盖首启引导，自启动一个未 seed 的实例（见 `smoke.agentOnboarding.spec.ts`）。
+两套 fixture 都统一：pin `workbench.language=en-US`（断言确定性）、`update.mode=manual`（更新状态机默认 idle）、标记 `welcome.agentOnboarding.seen=true`（默认布局确定）。要覆盖首启引导，自启动一个未 seed 的实例（见 `agents/agentOnboarding.spec.ts`）。
 
 ## workspaceSeeder：launch 时 pin workspace
 

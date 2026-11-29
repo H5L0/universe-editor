@@ -66,7 +66,7 @@ ToolCallCard 的 <McpReplayAction>            renderer：只负责入口与门�
 | 编排 | `renderer/services/acp/mcp/__tests__/mcpDebugService.test.ts` | 确认前后顺序、重开复用、重连一次、历史/回填 |
 | main | `main/services/mcpClient/__tests__/` | 分帧、脱敏、真 fixture 子进程全链路（SDK `InMemoryTransport` 当 mock） |
 | UI | `workbench/agents/__tests__/{McpDebugPanel,ToolCallCard.mcpReplay}.test.tsx` | 面板渲染与回调、按钮显隐矩阵 |
-| e2e | `e2e/specs/smoke.mcpReplay.spec.ts` | 卡片 → 确认 → 面板 → 改参数重发 → isError |
+| e2e | `e2e/specs/agents/mcpReplay.spec.ts` | 卡片 → 确认 → 面板 → 改参数重发 → isError |
 
 fixture：`src/test-fixtures/mcpDebugServer.cjs`（零依赖 stdio server，`echo` / `fail`，env 开关模拟 stderr、崩溃、超时）。
 

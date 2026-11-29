@@ -70,7 +70,7 @@ registry 解析出来了，但 `useGlobalKeybindingHandler` 的某道闸把它�
 定位到分叉后，**先写最小复现测试，红了再改**（用户的标准要求：“先构造用例复现，再尝试解决”）。
 
 - **单测优先**（确定性、快）：`UserKeybindingsService.test.ts` 用 `FakeUserData` 往 `UserDataFile.VSCodeKeybindings` 注入条目，`initialize()` / `reload()` 后断言 `KeybindingsRegistry.resolveKeystroke(key)` 等于 `{kind:'execute', command}`。注册期的 bug（分叉 A）几乎都能在这里确定性复现+判别。
-- **e2e 端到端守护**（补，不替代单测）：`smoke.vscodeKeybindings.spec.ts` 用 `UNIVERSE_VSCODE_KEYBINDINGS_PATH` 把只读层指到 tmp 文件，开真编辑器、等扩展宿主与 monaco 桥接就绪，再用 `window.__E2E__.getKeybindingCommandsForKey(key)` 断言绑定落到 registry。**注意 e2e 跑 `out/` 产物**，且受启动期时序影响（monaco 桥接常抢先于 ext-reload），它守护“整条链跑通”，**不适合隔离单条修复路径**——隔离判别交给单测。
+- **e2e 端到端守护**（补，不替代单测）：`settings/vscodeKeybindings.spec.ts` 用 `UNIVERSE_VSCODE_KEYBINDINGS_PATH` 把只读层指到 tmp 文件，开真编辑器、等扩展宿主与 monaco 桥接就绪，再用 `window.__E2E__.getKeybindingCommandsForKey(key)` 断言绑定落到 registry。**注意 e2e 跑 `out/` 产物**，且受启动期时序影响（monaco 桥接常抢先于 ext-reload），它守护“整条链跑通”，**不适合隔离单条修复路径**——隔离判别交给单测。
 - **断言用规范化后的键**：e2e 探针 `getKeybindingCommandsForKey` 原样字符串比较，断言里写规范序（修饰键字母序，如 `alt+shift+down` 而非 `shift+alt+down`），否则会假阴性。
 - 手动验证：开键盘调试日志，复刻用户场景（注意 when 要求的焦点），确认从 `NO MATCH` 变 `EXECUTE <command>`，且**不双触发**。
 
@@ -83,7 +83,7 @@ registry 解析出来了，但 `useGlobalKeybindingHandler` 的某道闸把它�
 - **断在**：分叉 A——命令存在但键缺。
 - **根因**：`_applyEntryToStore` 按 `entry.command` 在 disposables map 里去重，后一条同 command 的注册会 `dispose` 掉前一条 → 用户自定义键被“同命令的另一条绑定”悄悄顶掉。
 - **修法**：VSCode 只读层**逐条注册不去重**——抽出 `_registerEntry`（纯注册，无 command 级去重），`_reloadVSCodeFile` 直接对每条调它（store 每次整体 clear，无泄漏）；`_applyEntryToStore` 仅给用户层保留“一命令一绑定”的去重。
-- **锚点**：`apps/editor/src/renderer/services/keybindings/UserKeybindingsService.ts`（`_reloadVSCodeFile` / `_registerEntry` / `_applyEntryToStore`）、其单测 `keeps every VSCode binding when one command has multiple entries`、`e2e/specs/smoke.vscodeKeybindings.spec.ts` 的多条目守护用例。
+- **锚点**：`apps/editor/src/renderer/services/keybindings/UserKeybindingsService.ts`（`_reloadVSCodeFile` / `_registerEntry` / `_applyEntryToStore`）、其单测 `keeps every VSCode binding when one command has multiple entries`、`e2e/specs/settings/vscodeKeybindings.spec.ts` 的多条目守护用例。
 
 ### 案例 2：VSCode 层绑定到「懒注册 Monaco 命令」永远缺失（注册期时序）
 - **症状/诊断**：VSCode keybindings.json 里 `ctrl+shift+d → editor.action.copyLinesDownAction` 完全不触发；`same-key=0`，且命令在启动期不存在（开编辑器前 `monaco bridged=false`）。
@@ -96,7 +96,7 @@ registry 解析出来了，但 `useGlobalKeybindingHandler` 的某道闸把它�
 - **症状**：单测/e2e 里写 `shift+alt+down` 断言查不到，但产品里该键正常工作。
 - **根因**：`KeybindingsRegistry.normalizeKey` 把修饰键按字母序排序存储（alt < ctrl < meta < shift），`shift+alt+down` 规范化成 `alt+shift+down`；原样比较的探针/断言匹配不上。
 - **修法**：断言写规范序键。记住规范形是字母序，不是“ctrl→alt→shift→meta”的直觉序。
-- **锚点**：`packages/platform/src/command/keybindingRegistry.ts`（`normalizeKey`）、`e2e/specs/smoke.vscodeKeybindings.spec.ts` 的 `SECOND_KEY` 注释。
+- **锚点**：`packages/platform/src/command/keybindingRegistry.ts`（`normalizeKey`）、`e2e/specs/settings/vscodeKeybindings.spec.ts` 的 `SECOND_KEY` 注释。
 
 ### 案例 4：`ctrl+alt+up` 没反应，主键 keydown 整行不出现（Monaco 内置默认键在编辑器内吃掉 + `-command` 同步解绑）
 - **症状/诊断**：用户给 `editor.gotoPreviousFold` 配 `ctrl+alt+up`，并配 `-editor.action.insertCursorAbove` 想腾出键，按下没反应。键盘调试日志**只有两行**——`Control` 与 `Alt` 的 `modifier key alone (no stroke)`，**`ArrowUp` 那一下 keydown 一行都没有**（连 `traceKeystroke`/`diag` 都没打）。
@@ -114,7 +114,7 @@ registry 解析出来了，但 `useGlobalKeybindingHandler` 的某道闸把它�
 - **断在**：分叉 A——绑定“注册了但永远匹配不上”。
 - **根因**：`registerAction2` 对字符串 `primary` 原样当**单键**注册（`{ key: 'ctrl+k ctrl+t' }`），registry 规范化后存成一条 chords 长度为 1、键值为 `'ctrl+k ctrl+t'` 的记录；运行期每次按键产生的规范化键（`'ctrl+k'`、`'ctrl+t'`）永远不等于它 → chord 状态机永远进不去。而仓库里其它层（`UserKeybindingsService`、`ExtensionPointTranslator`、`monacoKeybindingDecoder`）都会 `trim().split(/\s+/)` 把空格分隔字符串拆成两段 chord——**只有 Action2 这层不拆**，静默失败不报错。全仓库其它 chord 都写元组形式 `['ctrl+k','ctrl+t']`，唯独这一处照 VSCode 习惯写了单字符串。
 - **修法（已落地）**：`registerAction2` 内新增 `toKeyOrChords`——字符串 `primary` 先 `trim().split(/\s+/)`，两段则注册为 `chords` 元组，否则按单键（与 `UserKeybindingsService.keyToKeybindingItem` 行为一致）。`IAction2Keybinding.primary` docstring 补上空格 chord 为合法输入。
-- **验证**：`action.test.ts` 新增用例（字符串 chord → `resolveKeystroke('ctrl+k')` 返回 `enter-chord` → 第二段返回 `execute`）；e2e `smoke.themes.spec.ts` 新增「ctrl+k ctrl+t chord opens the theme picker」真键盘整链守护。注意 Playwright `--grep` 是正则，标题含 `+` 需转义或换不含 `+` 的 grep 词，否则报 `No tests found`。
+- **验证**：`action.test.ts` 新增用例（字符串 chord → `resolveKeystroke('ctrl+k')` 返回 `enter-chord` → 第二段返回 `execute`）；e2e `settings/themes.spec.ts` 新增「ctrl+k ctrl+t chord opens the theme picker」真键盘整链守护。注意 Playwright `--grep` 是正则，标题含 `+` 需转义或换不含 `+` 的 grep 词，否则报 `No tests found`。
 - **锚点**：`packages/platform/src/command/action.ts`（`toKeyOrChords`）、`packages/platform/src/__tests__/command/action.test.ts`（SpaceChordAction 用例）、`apps/editor/src/renderer/actions/preferencesActions.ts`（`SelectColorThemeAction`，事发点）、对照已支持的各层：`UserKeybindingsService.ts:100`、`ExtensionPointTranslator.ts:293`、`monacoKeybindingDecoder.ts:249`。
 
 ### 案例 6：嵌入式输入框里「键失效、别处正常」（VSCode 导入层 `editorTextFocus` 绑定以 User 权重抢占）
@@ -130,7 +130,7 @@ registry 解析出来了，但 `useGlobalKeybindingHandler` 的某道闸把它�
 - **症状/诊断**：同一个键在主窗口正常，在辅助编辑器窗口（拖出的独立 BrowserWindow）里触发的是**别的命令**（如快切面板里按 `Ctrl+K` 变成了和弦首键、`Ctrl+J` 切换了底栏）；主窗口复现不了，键盘调试日志显示全局 dispatcher 先手命中。
 - **断在**：分叉 C 的 guard 层——不是没注册，而是 guard 里的判定用了主 realm 的 `instanceof`。
 - **根因**：辅助窗口是独立 JS realm，`element instanceof HTMLElement/Element` 对它的元素恒 false。`useGlobalKeybindingHandler` 在每个窗口的 document 上各挂一份 capture handler（`WorkbenchHost` 与 `AuxiliaryWindowHost`）；Quick Input 打开时 `isQuickInputOwnedKey` 靠 `isEditableTarget(e.target)` 放行 `Ctrl+J/K`，而 `isEditableTarget` 若按主 realm `instanceof` 判，辅助窗口的输入框不算可编辑 → 键继续走 registry，被「切换底栏 / 和弦首键」吃掉并 `stopPropagation`，面板收不到。
-- **修法**：所有这类判定改走 workbench-ui 的形状判定 `isElementLike` / `isHTMLElementLike` / `isEditableElement`（`dom/domRealm.ts`），`isInsideRendererDialog` / `isInsideFloatingPopup` / Monaco 祖先遍历同理。单测的 `new Window()` 与主 realm 共享构造函数，**测不出**这个问题；必须用真实 Electron 辅助窗口 e2e 守护（`smoke.auxiliaryEditorWindow.spec.ts` 的 quick-navigate 用例）。
+- **修法**：所有这类判定改走 workbench-ui 的形状判定 `isElementLike` / `isHTMLElementLike` / `isEditableElement`（`dom/domRealm.ts`），`isInsideRendererDialog` / `isInsideFloatingPopup` / Monaco 祖先遍历同理。单测的 `new Window()` 与主 realm 共享构造函数，**测不出**这个问题；必须用真实 Electron 辅助窗口 e2e 守护（`window/auxiliaryEditorWindow.spec.ts` 的 quick-navigate 用例）。
 - **锚点**：`apps/editor/src/renderer/workbench/domUtils.ts`、`apps/editor/src/renderer/workbench/useGlobalKeybindingHandler.ts`、`apps/editor/src/renderer/services/editor/editorFocus.ts`、`packages/workbench-ui/src/dom/domRealm.ts`。
 - 相关：辅助窗口激活后焦点被编辑器抢走，会让命令「执行了但焦点不在目标上」，见 `docs/development/auxiliary-editor-windows.md` 的“窗口激活不是编辑器聚焦意图”。
 
@@ -166,7 +166,7 @@ registry 解析出来了，但 `useGlobalKeybindingHandler` 的某道闸把它�
 - `apps/editor/src/renderer/contributions/MonacoDefaultKeybindingOverrideContribution.ts` —— `-monacoCommand` 同步去 Monaco 解绑内置默认键（案例 4，分叉 0 的 Monaco 吃键修法）
 - `apps/editor/src/renderer/workbench/editor/monaco/MonacoLoader.ts` / `monacoActionsBridge.ts` —— Monaco 桥接、`actionsBridged` / `onDidBridgeActions`、默认键侧表
 - `apps/editor/src/renderer/services/keybindings/__tests__/UserKeybindingsService.test.ts` —— 注册期复现/判别单测范式
-- `apps/editor/e2e/specs/smoke.vscodeKeybindings.spec.ts` —— 端到端守护范式（`UNIVERSE_VSCODE_KEYBINDINGS_PATH` + `getKeybindingCommandsForKey`）
+- `apps/editor/e2e/specs/settings/vscodeKeybindings.spec.ts` —— 端到端守护范式（`UNIVERSE_VSCODE_KEYBINDINGS_PATH` + `getKeybindingCommandsForKey`）
 - 姊妹 skill `register-monaco-command` —— 当结论是“命令压根没接进来”（命令面板都搜不到）时转去那个
 - 知识文档：`docs/development/commands-and-context-keys.md`（解析只看 weight、`when` 只过滤不提权的机制，焦点类上下文键 DOM 派生，扩展命令遮蔽 renderer Action2）、`apps/editor/src/renderer/services/keybindings/CLAUDE.md`（Keyboard Shortcuts 编辑器子系统地图）、`docs/development/quick-navigate-pickers.md`（按住修饰键、松开即选中的手势契约）
 

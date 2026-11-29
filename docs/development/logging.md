@@ -27,4 +27,4 @@ renderer 日志经 `MainLogChannelService` 落进 window 目录：标 `[renderer
 
 ## 验证
 
-回归 e2e：`apps/editor/e2e/specs/smoke.logIsolation.spec.ts`。
+回归 e2e：`apps/editor/e2e/specs/diagnostics/logIsolation.spec.ts`。

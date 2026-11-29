@@ -33,7 +33,7 @@ extensions-external/<name>/
 
 - `apps/editor/src/renderer/workbench/webview/CLAUDE.md` —— webview 基建 + 全部已知坑（**必读前置**）
 - `packages/extension-api/src/webview.ts` —— Webview / CustomReadonlyEditorProvider 契约
-- `apps/editor/e2e/specs/smoke.webview.spec.ts` —— 内联扩展全链路冒烟范例
+- `apps/editor/e2e/specs/preview/webview.spec.ts` —— 内联扩展全链路冒烟范例
 
 ## 其它
 

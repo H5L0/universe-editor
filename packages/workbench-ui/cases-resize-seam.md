@@ -25,4 +25,4 @@
 - 拖拽源**不要**自行做边缘/距离判断，统一交给 guard；`useDragHandle` / `resourceDrag` 已不再包含这类逻辑。
 - 自定义分隔条（不在 Allotment 内）必须带 `data-resize-sash="true"`，否则 guard 找不到缝。
 - guard 必须在**每个 document** 挂一次；辅助窗口的 portal 子树要各自挂（已有 `OwnerDocumentProvider` 提供 document）。
-- 单测：`src/__tests__/resizeSeamGuard.test.tsx`（几何、状态机、取消/blur 清理、项目 Sash 集成）；e2e：`apps/editor/e2e/specs/smoke.explorerResizeSash.spec.ts`（含溢出/滚动条与 blur 场景）。
+- 单测：`src/__tests__/resizeSeamGuard.test.tsx`（几何、状态机、取消/blur 清理、项目 Sash 集成）；e2e：`apps/editor/e2e/specs/explorer/explorerResizeSash.spec.ts`（含溢出/滚动条与 blur 场景）。

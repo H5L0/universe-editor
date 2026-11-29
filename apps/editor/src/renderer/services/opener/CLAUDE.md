@@ -88,7 +88,7 @@
 5. **platform 未 re-export → 编译过但运行时拿不到**：新加 opener 符号忘了 re-export，index.test.ts 会红；apps 端 import 报找不到。
 6. **改 platform 后 apps 用旧 dist**：非 dev 模式改完 openerService.ts 要重建 platform。
 7. **深链 command 走白名单，普通 opener.open 默认拒 command**：两处信任级独立——DeepLinkContribution 显式传 allowCommands: DEEP_LINK_ALLOWED_COMMANDS；其它调用方要各自决定。默认不传 = 不执行任何命令。
-8. **agent 深链必须先 `await IUserSettingsSyncService.whenInitialized`**（勿回退）：设置 hydration 是 fire-and-forget，冷启动 AfterRestore 可能先于 settings.json 读盘——bootstrap 提速竞态即翻转，深链会话读到默认 acp.defaultAgentId（claude-code）而非用户配置，直接在错误 agent 上建会话（一次性动作，无法靠配置变更自愈）。守护用例 smoke.deepLinkAgentWorkspace.spec.ts。
+8. **agent 深链必须先 `await IUserSettingsSyncService.whenInitialized`**（勿回退）：设置 hydration 是 fire-and-forget，冷启动 AfterRestore 可能先于 settings.json 读盘——bootstrap 提速竞态即翻转，深链会话读到默认 acp.defaultAgentId（claude-code）而非用户配置，直接在错误 agent 上建会话（一次性动作，无法靠配置变更自愈）。守护用例 agents/deepLinkAgentWorkspace.spec.ts。
 
 ## 验证
 
@@ -96,7 +96,7 @@
 pnpm --filter @universe-editor/platform test -- --run opener    # fragment 编解码往返
 cd apps/editor && pnpm exec vitest run OpenerService revealEditorPosition deepLink    # 三档分发/信任闸门/定位/深链解析
 pnpm --filter editor build    # e2e 跑 out/ 产物
-pnpm e2e specs/smoke.historyNavigation.spec.ts                      # core 侧
+pnpm e2e specs/editor/historyNavigation.spec.ts                      # core 侧
 cd extensions/markdown && pnpm e2eg "gotoSymbol|markdownPreview"    # 这两个 spec 属 markdown 扩展 suite
 pnpm check    # lint+typecheck+test（含 docs:check），仅看错误
 ```

@@ -71,7 +71,7 @@
 
 ## E2E
 
-host 生命周期与启用禁用无直接 UI 入口，靠探针直调服务：契约 `apps/editor/src/shared/e2e/contract.ts`（`getBuiltinExtensionIds`/`getDisabledExtensionIds`/`setExtensionEnablement(identifier, enabled, workspace?)`）、实现 `apps/editor/src/renderer/e2e/probe.ts`（`main.tsx` 接线）、spec `e2e/specs/smoke.extensions.spec.ts`（`@regression`：禁用内置扩展进 effective disabled 集）。e2e 跑 `out/` 产物：改 renderer/main/probe 后必先 `pnpm --filter @universe-editor/editor build`；`@regression` 默认被主趟剥离，单独验证加 `--grep "@regression"`。
+host 生命周期与启用禁用无直接 UI 入口，靠探针直调服务：契约 `apps/editor/src/shared/e2e/contract.ts`（`getBuiltinExtensionIds`/`getDisabledExtensionIds`/`setExtensionEnablement(identifier, enabled, workspace?)`）、实现 `apps/editor/src/renderer/e2e/probe.ts`（`main.tsx` 接线）、spec `specs/extensions/extensions.spec.ts`（`@regression`：禁用内置扩展进 effective disabled 集）。e2e 跑 `out/` 产物：改 renderer/main/probe 后必先 `pnpm --filter @universe-editor/editor build`；`@regression` 默认被主趟剥离，单独验证加 `--grep "@regression"`。
 
 ## 验证
 
@@ -79,7 +79,7 @@ host 生命周期与启用禁用无直接 UI 入口，靠探针直调服务：�
 cd apps/editor && pnpm exec vitest run ExtensionEnablementService ExtensionHostClientService ExtensionsWorkbenchService
 pnpm --filter @universe-editor/extension-host test
 pnpm --filter editor build    # e2e 前必重建
-UNIVERSE_E2E_ONLY_TAG=@regression pnpm e2e specs/smoke.extensions.spec.ts   # 仓库根执行
+UNIVERSE_E2E_ONLY_TAG=@regression pnpm e2e specs/extensions/extensions.spec.ts   # 仓库根执行
 pnpm check    # 仅看错误
 ```
 

@@ -64,7 +64,7 @@ React 列表 / 菜单 / 浮层的唯一入口是 `packages/workbench-ui/src/keyb
 - 例外是白名单：`workbench/panel/terminal/terminalKeyRouting.ts` 的 `TERMINAL_SKIP_SHELL_COMMANDS`，外加 `workbench.action.terminal.*` 前缀。命中时仍由工作台执行并吞键。新增「终端内必须可用」的命令加到白名单，不要逐条加 `!terminalFocus`。
 - 终端聚焦时 chord 一律不启动（含全部 `Ctrl+K` 系列），终端内 `Ctrl+K Ctrl+S` 等不可用——与 VS Code 集成终端一致。
 
-**不要用逐条 `when: '!terminalFocus'` 修 `ctrl+k ...`**：chord-first 解析与 weight 无关（`keybindingRegistry.ts` 的 `resolveKeystroke`），只要还剩一条 when 成立的 `ctrl+k` 弦，第一击就仍进 pending；漏一条即复发。`togglePanel` 的 `!terminalFocus` 只是纵深防御，真正承载修复的是 dispatcher 旁路。回归：e2e `smoke.terminalShellKeys.spec.ts` + `useGlobalKeybindingHandler.test.tsx` 的 terminal key routing 用例。
+**不要用逐条 `when: '!terminalFocus'` 修 `ctrl+k ...`**：chord-first 解析与 weight 无关（`keybindingRegistry.ts` 的 `resolveKeystroke`），只要还剩一条 when 成立的 `ctrl+k` 弦，第一击就仍进 pending；漏一条即复发。`togglePanel` 的 `!terminalFocus` 只是纵深防御，真正承载修复的是 dispatcher 旁路。回归：e2e `terminal/terminalShellKeys.spec.ts` + `useGlobalKeybindingHandler.test.tsx` 的 terminal key routing 用例。
 
 ## Vim 模式：Normal 模式的按键归属
 
@@ -153,6 +153,6 @@ React 列表 / 菜单 / 浮层的唯一入口是 `packages/workbench-ui/src/keyb
 
 ## 为什么单测守不住
 
-菜单 `when` 走 per-group scoped ctx、keybinding 与 `precondition` 走 root ctx，而面板的求值时刻（焦点已被抢走）在单测里无法如实复现——手搓的 `ContextKeyService` 只能证明表达式本身对不对，证明不了"那一刻真实产物的取值"。这类分裂**只有 e2e 能守住**，参考 `apps/editor/e2e/specs/smoke.acpSideTask.spec.ts`（断言面板打开时该行可见/不可见）。
+菜单 `when` 走 per-group scoped ctx、keybinding 与 `precondition` 走 root ctx，而面板的求值时刻（焦点已被抢走）在单测里无法如实复现——手搓的 `ContextKeyService` 只能证明表达式本身对不对，证明不了"那一刻真实产物的取值"。这类分裂**只有 e2e 能守住**，参考 `apps/editor/e2e/specs/agents/acpSideTask.spec.ts`（断言面板打开时该行可见/不可见）。
 
 相关：`apps/editor/CLAUDE.md`「常见踩坑」的 ContextKey 求值域条目；skill `fix-keybinding-not-firing`。

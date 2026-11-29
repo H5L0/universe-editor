@@ -20,8 +20,8 @@
 
 ## 3. spacer 必须 `flexShrink: 0`；`windowed: false` 是刻意保留
 
-- spacer 加 `flexShrink: 0`（`list/VirtualList.tsx:204`）：树根多为 flex column，可收缩的 spacer 会塌成视口高度，滚动范围直接消失（守护：`smoke.searchScroll` / `smoke.searchScrollRestore`）。
-- **`windowed: false`（≤ 阈值全量渲染）刻意保留**：happy-dom 无布局引擎，窗口化渲染 0 行，96 处「断言行在 DOM 里」的单测与 `smoke.searchOrder` 的 >50 行断言全靠它。**勿改成「始终窗口化」**。
+- spacer 加 `flexShrink: 0`（`list/VirtualList.tsx:204`）：树根多为 flex column，可收缩的 spacer 会塌成视口高度，滚动范围直接消失（守护：`search/searchScroll` / `search/searchScrollRestore`）。
+- **`windowed: false`（≤ 阈值全量渲染）刻意保留**：happy-dom 无布局引擎，窗口化渲染 0 行，96 处「断言行在 DOM 里」的单测与 `search/searchOrder` 的 >50 行断言全靠它。**勿改成「始终窗口化」**。
 
 ## 4. 测试纪律：断言 `scrollTop` 必须同时断言「树内没有嵌套 scroller」
 
@@ -53,7 +53,7 @@
 - **门控期间绝不能调用 `virtualizer.getVirtualItems()`**：`calculateRange` 的 memo deps 会调 `getScrollOffset()`，把 restore 之前的 `scrollTop` 固化成种子；迟到 attach 时 `_willUpdate` 末尾的 `_scrollToOffset` 会把 `useScrollRestore` 写好的位置覆盖回顶部。windowed 分支因此 `ready ? getVirtualItems().map(...) : null`；spacer 高度照常读 `getTotalSize()`（`enabled:false` 会清空 measurements 让 spacer 塌陷，不能拿它当门）。
 - `VirtualListHandle.getItemIndexAtOffset(offset)` 用 `virtualizer.getVirtualItemForOffset` 做**布局坐标**命中（只读 measurements，不读 scroll offset，因此门控期间也可安全调用）。scroll spy（视口顶部属于哪一项）一律用它；不要在调用方另建按 `estimateSize` 累加的偏移表——`measureDynamically` 实测后那份表与真实 `scrollTop` 会系统性漂移（先例：SettingsEditor 的 TOC 高亮）。
 - `Tree` 的 `onVisibleNodesChange` 用同一判据（第 6 节），否则 pre-layout 会把全树报成可见并触发全量 hint 查询；pane 定尺寸后 RO 重报自愈。
-- 守护：`__tests__/VirtualList.preLayout.test.tsx`（门控 0 行 + spacer 正确 + 门控期间 `scrollTop` 不被覆盖 + 原始 scroller 契约 + `scrollToIndex` 补发 + 非窗口化越过阈值仍需门控 + 已布局列表直接渲染）、`__tests__/Tree.preLayout.test.tsx`、`Tree.visibleWindow.test.tsx` 的 pre-layout 用例；e2e `smoke.explorerContainerSwitch`。
+- 守护：`__tests__/VirtualList.preLayout.test.tsx`（门控 0 行 + spacer 正确 + 门控期间 `scrollTop` 不被覆盖 + 原始 scroller 契约 + `scrollToIndex` 补发 + 非窗口化越过阈值仍需门控 + 已布局列表直接渲染）、`__tests__/Tree.preLayout.test.tsx`、`Tree.visibleWindow.test.tsx` 的 pre-layout 用例；e2e `explorer/explorerContainerSwitch`。
 
 ## 相关
 

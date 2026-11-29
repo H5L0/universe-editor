@@ -33,6 +33,6 @@
 
 ## 改这里必须走的验证流程
 
-- 必须配**真 Electron + 真 pty + 真鼠标**的 e2e（`apps/editor/e2e/specs/smoke.terminalLink.spec.ts`，`@regression`）；让指针**先落在该行空白尾巴、再移到路径上**是必要的——那才会让 xterm 读已被剪枝的缓存，而非重新询问。
+- 必须配**真 Electron + 真 pty + 真鼠标**的 e2e（`apps/editor/e2e/specs/terminal/terminalLink.spec.ts`，`@regression`）；让指针**先落在该行空白尾巴、再移到路径上**是必要的——那才会让 xterm 读已被剪枝的缓存，而非重新询问。
 - **必须断言 range 本身**（探针 `terminalProvideLinks(id, row)`），不能只断言「打开了正确文件」：range 塌成单行时链接照样能激活、照样打开对的文件，只有下划线画错——断言打开结果对整类渲染错误免疫。
 - 定位「修了但没生效」时**逐一 revert 各修复验证其必要性**，别假设只有一个根因（本主题就是「两个根因」的初判漏掉第三个的产物）。

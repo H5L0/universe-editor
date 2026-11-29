@@ -6,8 +6,8 @@
  *
  *  Why this exists: editing one spec used to re-run the full core suite (~2min
  *  main pass + @serial pass) plus every extension suite. A spec file only drives
- *  its own tests, so "changed files ⊆ apps/editor/e2e/specs/*.spec.ts" is a safe
- *  exact selector — Playwright filters test files from CLI positional args.
+ *  its own tests, so "changed files ⊆ apps/editor/e2e/specs/ 下（含子目录）的 .spec.ts"
+ *  is a safe exact selector — Playwright filters test files from CLI positional args.
  *
  *  Why the partial run BYPASSES turbo: the turbo `e2e` task caches on outputs.
  *  Letting a partial run inside turbo would record "success" for a file state
@@ -17,24 +17,25 @@
  *
  *  Full-mode fallback triggers (any one): CI env, TURBO_HASH env,
  *  UNIVERSE_E2E_FULL=1, git status failure, a clean tree, or any change outside
- *  apps/editor/e2e/specs/*.spec.ts (fixtures / pages / harness / src / other
- *  packages all fan out beyond a single spec file).
+ *  apps/editor/e2e/specs/ 下（含子目录）的 .spec.ts (fixtures / pages / harness / src /
+ *  other packages all fan out beyond a single spec file).
  *
  *  Usage:
- *    node scripts/e2e/run-e2e.mjs [--scope root|editor] [--suite e2e|e2ea] [--dry-run] [spec...]
+ *    node scripts/e2e/run-e2e.mjs [--scope root|editor] [--suite e2e|e2ea] [--dry-run] [spec|dir...]
  *  (`--suite e2ea` is the regression-including variant: its main pass folds
  *  @regression back in via UNIVERSE_E2E_INCLUDE_REGRESSION=1, exactly like the
  *  original e2ea scripts — including when scoped to changed specs.)
  *
- *  Positional args are core spec files to run explicitly — for "I changed src but
- *  know exactly which spec covers it": `pnpm e2e specs/smoke.foo.spec.ts`. Accepted
- *  forms: apps/editor/e2e/specs/x.spec.ts, e2e/specs/x.spec.ts, specs/x.spec.ts.
- *  Explicit specs skip the git detection but NOT the CI/TURBO_HASH full-mode
+ *  Positional args are core spec files or domain directories to run explicitly —
+ *  for "I changed src but know exactly which spec covers it": `pnpm e2e
+ *  specs/vim/vimChat.spec.ts`, or a whole domain with `pnpm e2e specs/vim`.
+ *  Accepted forms: apps/editor/e2e/specs/..., e2e/specs/..., specs/...
+ *  Explicit paths skip the git detection but NOT the CI/TURBO_HASH full-mode
  *  overrides (a turbo task must stay full to keep its cache semantics honest).
  *--------------------------------------------------------------------------------------------*/
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runLinuxPreflight } from './linux-preflight.mjs'
@@ -56,7 +57,9 @@ export function parseArgs(argv) {
     else if (argv[i].startsWith('-')) {
       // Fail loud: a silently ignored --grep would run the FULL suite while the
       // user believes they filtered (use e2eg for --grep).
-      throw new Error(`unknown flag: ${argv[i]} (spec files are positional; --grep goes via e2eg)`)
+      throw new Error(
+        `unknown flag: ${argv[i]} (spec files/dirs are positional; --grep goes via e2eg)`,
+      )
     } else args.specs.push(normalizeSpecArg(argv[i]))
   }
   if (args.scope !== 'root' && args.scope !== 'editor') {
@@ -69,22 +72,35 @@ export function parseArgs(argv) {
 }
 
 /**
- * Normalize an explicit spec argument to its repo-relative path. Only core specs
- * are accepted — extension suites have their own configs, and a path outside
- * specs/ would silently select nothing.
+ * Normalize an explicit spec-file or domain-directory argument to its repo-relative
+ * path. Only core specs are accepted — extension suites have their own configs, and
+ * a path outside specs/ (including a `..` escape) would silently select nothing.
+ *
+ * Directory form is detected lexically: a `.spec.ts` file, or a suffix-less path
+ * (`specs/vim`, trailing slash optional). A dotted non-spec name is a file typo.
+ * Existence (and file-vs-directory) is checked against the real filesystem by the
+ * caller, keeping this function pure and unit-testable.
  */
 export function normalizeSpecArg(arg) {
   const p = arg.replace(/\\/g, '/')
-  const full = p.startsWith(SPEC_PREFIX)
+  const candidate = p.startsWith(SPEC_PREFIX)
     ? p
     : p.startsWith('e2e/specs/')
       ? EDITOR_PREFIX + p
       : p.startsWith('specs/')
         ? `${SPEC_PREFIX}${p.slice('specs/'.length)}`
         : undefined
-  if (!full || !full.endsWith(SPEC_SUFFIX)) {
+  const full = candidate?.replace(/\/+$/, '')
+  const relative = full?.slice(SPEC_PREFIX.length) ?? ''
+  const segments = relative.split('/')
+  const escapesSpecs =
+    relative.length === 0 || segments.some((s) => s === '' || s === '.' || s === '..')
+  // No suffix ⇒ domain directory; a dotted name that is not .spec.ts is a file typo.
+  const looksLikeNonSpecFile = !relative.endsWith(SPEC_SUFFIX) && /\.[^/]+$/.test(relative)
+  if (candidate === undefined || escapesSpecs || looksLikeNonSpecFile) {
     throw new Error(
-      `not a core spec file: ${arg} (expected [apps/editor/][e2e/]specs/<name>.spec.ts)`,
+      `not a core spec file or directory: ${arg} ` +
+        '(expected [apps/editor/][e2e/]specs/[<dir>/]<name>.spec.ts)',
     )
   }
   return full
@@ -115,7 +131,8 @@ export function parsePorcelainV1z(raw) {
 /**
  * Classify a changed-path set into the run plan. Pure so the routing rules are
  * unit-testable. 'specs' means every change is a core spec file (the exact-run
- * case); anything else — including an empty set (clean tree) — is 'full'.
+ * case, subdirectories included); anything else — a non-spec file under specs/,
+ * or an empty set (clean tree) — is 'full'.
  */
 export function planChangedSpecs(changedPaths) {
   if (changedPaths.length === 0) {
@@ -263,7 +280,7 @@ function runCoreSuite(specFilters, { regression = false } = {}) {
 }
 
 /** Tags the two passes never run — tell the user where those cases went. */
-function hintSkippedTags(specFiles, { regression = false } = {}) {
+function hintSkippedTags(specPaths, { regression = false } = {}) {
   const hints = [
     // e2ea folds @regression back into the main pass — nothing to hint there.
     ...(regression
@@ -273,8 +290,8 @@ function hintSkippedTags(specFiles, { regression = false } = {}) {
     [/@flaky|@perf/, '各自的专门趟（见 apps/editor/e2e/CLAUDE.md）'],
   ]
   const seen = new Set()
-  for (const file of specFiles) {
-    const content = readFileSync(join(repoRoot, file), 'utf8')
+  for (const absPath of specPaths.flatMap((p) => specFilesIn(join(repoRoot, p)))) {
+    const content = readFileSync(absPath, 'utf8')
     for (const [pattern, how] of hints) {
       if (pattern.test(content) && !seen.has(String(pattern))) {
         seen.add(String(pattern))
@@ -284,6 +301,26 @@ function hintSkippedTags(specFiles, { regression = false } = {}) {
       }
     }
   }
+}
+
+/**
+ * Repo path → Playwright positional filter (relative to apps/editor). Playwright treats
+ * it as an unanchored regex over the absolute path, so a dir gets a trailing `/` —
+ * otherwise `e2e/specs/vim` would also select a sibling `vim2/` or `vimFoo.spec.ts`.
+ */
+export function toPlaywrightFilter(repoPath) {
+  const rel = repoPath.slice(EDITOR_PREFIX.length)
+  return rel.endsWith(SPEC_SUFFIX) ? rel : `${rel}/`
+}
+
+/** A directory argument selects every spec beneath it; a file argument is itself. */
+export function specFilesIn(absPath) {
+  if (!statSync(absPath).isDirectory()) return [absPath]
+  return readdirSync(absPath, { withFileTypes: true }).flatMap((entry) => {
+    const child = join(absPath, entry.name)
+    if (entry.isDirectory()) return specFilesIn(child)
+    return entry.isFile() && entry.name.endsWith(SPEC_SUFFIX) ? [child] : []
+  })
 }
 
 async function main() {
@@ -309,10 +346,13 @@ async function main() {
     }
     plan = { mode: 'full', reason: forced }
   } else if (args.specs.length > 0) {
-    // Explicit specs must exist — a typo silently selecting nothing is a false green.
-    const missing = args.specs.filter((p) => !existsSync(join(repoRoot, p)))
+    // Explicit specs / domain dirs must exist and hold specs — a typo or an emptied
+    // dir silently selecting nothing is a false green under --pass-with-no-tests.
+    const missing = args.specs.filter(
+      (p) => !existsSync(join(repoRoot, p)) || specFilesIn(join(repoRoot, p)).length === 0,
+    )
     if (missing.length > 0) {
-      console.error(`run-e2e: 显式指定的 spec 不存在:`)
+      console.error(`run-e2e: 显式指定的 spec 文件/目录不存在或不含 spec:`)
       for (const p of missing) console.error(`  - ${p}`)
       process.exit(1)
     }
@@ -352,7 +392,7 @@ async function main() {
   }
 
   if (plan.mode === 'specs') {
-    const filters = plan.specs.map((p) => p.slice(EDITOR_PREFIX.length))
+    const filters = plan.specs.map(toPlaywrightFilter)
     ensureEditorBuild()
     runCoreSuite(filters, { regression })
     hintSkippedTags(plan.specs, { regression })

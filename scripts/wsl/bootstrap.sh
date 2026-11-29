@@ -78,7 +78,7 @@ pnpm install --frozen-lockfile
 warn "playwright install-deps 内部会用 sudo 装 apt 包，可能提示输入密码"
 pnpm --filter @universe-editor/editor exec playwright install-deps
 
-# --- Playwright 浏览器二进制（install-deps 只装系统库；mobile.gateway.spec.ts 的 chromium.launch() 需要） ---
+# --- Playwright 浏览器二进制（install-deps 只装系统库；mobile/gateway.spec.ts 的 chromium.launch() 需要） ---
 info "playwright install --only-shell chromium"
 pnpm --filter @universe-editor/editor exec playwright install --only-shell chromium
 

@@ -59,11 +59,11 @@ const BARE_LAUNCH_HINT = [
   '[e2e] 拦截：本趟不是经 e2e 配置启动的（globalSetup 未运行），WSL 下 Electron 会把真实窗口弹到 Windows 桌面。',
   '      裸 `playwright test` 只在 cwd 找 config，找不到就用内置默认配置，globalSetup 与其离屏 Xvfb / tag 过滤 / 预检 / 构建守卫一并失效。',
   '      正确入口（在仓库根执行）：',
-  '        pnpm e2e specs/a.spec.ts specs/b.spec.ts   # 单个或多个 core spec',
-  '        pnpm e2ea specs/a.spec.ts                  # 同上但含 @regression',
-  '        pnpm e2e:smoke                             # @p0 冒烟',
+  '        pnpm e2e specs/vim specs/remote/acp.spec.ts   # 领域目录或单个/多个 core spec',
+  '        pnpm e2ea specs/vim                            # 同上但含 @regression',
+  '        pnpm e2e:smoke                                 # @p0 冒烟',
   '        pnpm --filter @universe-editor/editor e2eg "<用例标题>"   # 自由 grep 调试',
-  '        pnpm e2e:ext @universe-editor/<ext>        # 扩展 suite',
+  '        pnpm e2e:ext @universe-editor/<ext>            # 扩展 suite',
   '      确实要真实窗口：UNIVERSE_E2E_SHOW=1。详见 docs/development/wsl-e2e.md',
 ].join('\n')
 

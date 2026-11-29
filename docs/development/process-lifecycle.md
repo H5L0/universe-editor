@@ -63,7 +63,7 @@ POSIX 不改为立即组杀：已有 5 秒有界组杀兜底，立即杀可能�
 
 为什么必须同时加这两条约束（「job 内有活体后代则跳过」+「单 pid 杀」）：Git Bash / MSYS 执行 `#!/bin/sh` 脚本（nvm4w 的 `pnpm` shim 就是）时用 `exec` 模拟，会留下一个**父进程已退出、但子进程是正在跑的命令**的包装 `sh.exe`。旧判定只看「父不在快照里」，把它当孤儿，再 `taskkill /T` 就把整棵活树带走——编辑器自己托管的 ACP agent 里，被测命令整棵树都在这个 job 下，于是一次 `pnpm e2e` 会被宿主编辑器自己的清扫静默杀死（被杀 shell 的 Windows 退出码 `0x100` 映射成 POSIX `$?`=0，表现为「无输出的绿灯」）。真正的孤儿叶子（`TaskStop` 后残留的 grep/head）没有后代，仍会被立刻清掉。
 
-「活体后代」只看 **job 成员**，且排除控制台宿主（`conhost.exe` / `OpenConsole.exe`）：每个控制台子进程都会带一个继承 job 的 conhost，它不是包装 shell 正在跑的命令，不能替孤儿挡刀（曾因此让 `.NET Process.Start` 拉起的孤儿永久存活，`smoke.processLifecycleOrphan` 在 CI 上稳定失败）。
+「活体后代」只看 **job 成员**，且排除控制台宿主（`conhost.exe` / `OpenConsole.exe`）：每个控制台子进程都会带一个继承 job 的 conhost，它不是包装 shell 正在跑的命令，不能替孤儿挡刀（曾因此让 `.NET Process.Start` 拉起的孤儿永久存活，`diagnostics/processLifecycleOrphan` 在 CI 上稳定失败）。
 
 默认 30s，`UNIVERSE_ORPHAN_SWEEP_MS=<正整数>` 覆盖，`UNIVERSE_DISABLE_ORPHAN_SWEEP=1` 关闭；非 win32、无 backend、旧 addon（无 `listProcesses`）时自动 no-op。`dispose()` 清理定时器。
 
@@ -101,7 +101,7 @@ ext host、ACP agent、ACP terminal、MCP stdio、pty（`ptyHostService`）、ri
 ## 测试
 
 - 单测：`packages/node-services/src/process/__tests__/processLifecycle.test.ts`（mock backend；含 P1 的两条误杀护栏——「死父但仍有活体后代的包装 shell 不杀」「清扫只用单 pid 杀、不走树杀」）；`processLifecycle.orphanKill.test.ts`（Windows-only，断言 `defaultKillOrphanPid` 不向 `taskkill` 传 `/T`）；`packages/process-job/test/processJob.test.mjs`（真 OS，Windows-only，CI 在 E2E Windows 作业里跑 `pnpm --filter @universe-editor/process-job test` 作门禁——Linux 的 `ci` 作业里这些用例全部 skip）。
-- e2e：`apps/editor/e2e/specs/smoke.processLifecycle.spec.ts`。关窗用例跨平台，但 Windows 上它**不区分有无 job**（`treeKill` 的 `taskkill /T` 也能杀净），守的是整体回收链路；POSIX 上它验证进程组。**强杀 main 用例仅 Windows**，agent 夹具用 `ECHO_AGENT_IGNORE_STDIN_EOF=1` 屏蔽 stdin-EOF 看门狗，所以只有 job 能让它通过（`UNIVERSE_DISABLE_PROCESS_JOB=1` 时该用例失败，作为对照）。注意取 main pid 要用 `electronApp.evaluate(() => process.pid)`。
+- e2e：`apps/editor/e2e/specs/diagnostics/processLifecycle.spec.ts`。关窗用例跨平台，但 Windows 上它**不区分有无 job**（`treeKill` 的 `taskkill /T` 也能杀净），守的是整体回收链路；POSIX 上它验证进程组。**强杀 main 用例仅 Windows**，agent 夹具用 `ECHO_AGENT_IGNORE_STDIN_EOF=1` 屏蔽 stdin-EOF 看门狗，所以只有 job 能让它通过（`UNIVERSE_DISABLE_PROCESS_JOB=1` 时该用例失败，作为对照）。注意取 main pid 要用 `electronApp.evaluate(() => process.pid)`。
 - **P0 用例**（`an agent exiting on its own reaps its tree at release`，Windows-only，fixture `UNIVERSE_DISABLE_ORPHAN_SWEEP=1`）：agent 用 `ECHO_AGENT_EXIT_AFTER_MS` 自行退出，孙进程用 `ECHO_AGENT_TREE_VIA_WRAPPER=1` 经 PowerShell 启动。必须走 wrapper——每个 Node 进程有一个 libuv 全局 job（`SILENT_BREAKAWAY_OK`，只显式收编它直接 spawn 的子进程），agent 退出会级联清理直接 spawn 的孙进程并造成假阳性；wrapper 孙进程只挂在编辑器的 job 下，只有释放回收能杀掉它。关掉 sweep 是为了让这 12s 断言只归因于 P0（否则慢速 CI 上 30s 的 sweep tick 可能抢先清掉孤儿）。去掉 `reapDescendantsOnRelease` 时该用例失败，作为对照。
-- **P1 用例**（`smoke.processLifecycleOrphan.spec.ts`，Windows-only，scoped fixture `UNIVERSE_ORPHAN_SWEEP_MS=400`）：`ECHO_AGENT_ORPHAN_FILE` 让 agent 经 PowerShell 中间进程启动 sleeper，中间进程保持 3 秒再退出（给 spec 留出「父还活着、sweep 不杀」的观察窗口），随后 sleeper 成为「父已死但仍在 job 内」的孤儿；同时 `ECHO_AGENT_PID_FILE` 的直接孙进程（父 agent 存活）必须保留。`pnpm` 侧可用 `UNIVERSE_DISABLE_ORPHAN_SWEEP=1` 做失败对照。
+- **P1 用例**（`diagnostics/processLifecycleOrphan.spec.ts`，Windows-only，scoped fixture `UNIVERSE_ORPHAN_SWEEP_MS=400`）：`ECHO_AGENT_ORPHAN_FILE` 让 agent 经 PowerShell 中间进程启动 sleeper，中间进程保持 3 秒再退出（给 spec 留出「父还活着、sweep 不杀」的观察窗口），随后 sleeper 成为「父已死但仍在 job 内」的孤儿；同时 `ECHO_AGENT_PID_FILE` 的直接孙进程（父 agent 存活）必须保留。`pnpm` 侧可用 `UNIVERSE_DISABLE_ORPHAN_SWEEP=1` 做失败对照。
 - 手工遗留检查：强杀失败时用例会留下 `echoAgent.cjs` 的 node 进程，需手动清理。
