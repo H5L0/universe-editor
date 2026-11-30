@@ -566,7 +566,7 @@ export class SettingsContribution extends Disposable implements IWorkbenchContri
           },
           'files.nativeDialog.enable': {
             type: 'boolean',
-            default: false,
+            default: true,
             description: localize(
               'settings.files.nativeDialog.enable.description',
               'Use the operating system file dialog for opening files/folders and saving, instead of the built-in dialog.',

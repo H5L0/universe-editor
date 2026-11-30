@@ -472,6 +472,9 @@ export const INITIAL_SETTINGS = JSON.stringify(
     // wedges app.close(). WSL profile detection is covered by unit tests;
     // e2e doesn't need the machine-dependent probe.
     'terminal.integrated.useWslProfiles': false,
+    // Native OS dialogs are real windows Playwright cannot drive; specs assert
+    // the in-window QuickInput dialog instead.
+    'files.nativeDialog.enable': false,
   },
   null,
   2,
