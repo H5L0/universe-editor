@@ -158,10 +158,14 @@
   box-shadow: inset 0 0 0 1px var(--vscode-tab-activeBorderTop, #0070e0);
 }
 
-.tabsLocationDrop {
+/* Part-level location drop target (the whole SideBar / Secondary / Panel): the
+   tabs strip is one of the part's nested drop targets, so the part-wide
+   highlight lives on the part root instead. */
+.sidebar.locationDrop,
+.panel.locationDrop {
   outline: 1px dashed var(--vscode-tab-activeBorderTop, #0070e0);
   outline-offset: -2px;
-  background: var(--vscode-tab-hoverBackground, #1f1f22);
+  background-color: rgba(0, 112, 224, 0.08);
 }
 
 .tabFallback {
@@ -225,6 +229,17 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* A location with no container at all. The text is a hint, not an error: the
+   part still accepts drops (see PaneCompositePart's part-level drop target). */
+.emptyDropZone {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 
 /* Was `display: contents`, which generates no layout box — and Chromium refuses

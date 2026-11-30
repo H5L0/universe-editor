@@ -607,6 +607,7 @@ export const ZH_CN_MESSAGES: MessageMap = {
   'view.timeline': '时间线',
   'viewContainer.aiDebug': 'AI 调试',
   'viewContainer.close': '关闭',
+  'viewContainer.dropHint': '把视图拖到这里',
   'viewContainer.explorer': '资源管理器',
   'viewContainer.extensions': '扩展',
   'viewContainer.generated': '自定义视图',

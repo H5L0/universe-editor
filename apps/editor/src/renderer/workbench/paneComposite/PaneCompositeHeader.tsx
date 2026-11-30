@@ -53,7 +53,6 @@ export function PaneCompositeHeader({ mode, location, partId, activeContainer, o
   const [dropTarget, setDropTarget] = useState<
     { id: string; edge: 'before' | 'after' | 'merge' } | undefined
   >(undefined)
-  const [locationDropActive, setLocationDropActive] = useState(false)
   const tabsHeaderRef = useRef<HTMLDivElement>(null)
 
   // Vim `viewContainerTabs` surface. Only the tabs form owns a strip, so the
@@ -102,9 +101,7 @@ export function PaneCompositeHeader({ mode, location, partId, activeContainer, o
     if (!payload) return
     if (payload.kind === 'container' && payload.id === targetId) return
     e.preventDefault()
-    e.stopPropagation()
     e.dataTransfer.dropEffect = 'move'
-    setLocationDropActive(false)
     setDropTarget({ id: targetId, edge: payload.kind === 'container' ? tabEdge(e) : 'merge' })
   }
 
@@ -115,39 +112,13 @@ export function PaneCompositeHeader({ mode, location, partId, activeContainer, o
       return
     }
     e.preventDefault()
-    e.stopPropagation()
     const merge = payload.kind === 'container' ? tabEdge(e) === 'merge' : false
     setDropTarget(undefined)
     applyViewDrop(viewDescriptors, payload, { kind: 'container', containerId: targetId, merge })
   }
 
-  const onLocationDragOver = (e: DragEvent) => {
-    const payload = dropPayload(e)
-    if (!payload) return
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    setLocationDropActive(true)
-  }
-
-  const onLocationDrop = (e: DragEvent) => {
-    const payload = dropPayload(e)
-    setLocationDropActive(false)
-    if (!payload) return
-    e.preventDefault()
-    applyViewDrop(viewDescriptors, payload, { kind: 'location', location })
-  }
-
   return (
-    <div
-      ref={tabsHeaderRef}
-      className={`${styles['tabsHeader']} ${locationDropActive ? styles['tabsLocationDrop'] : ''}`}
-      role="tablist"
-      onDragOver={onLocationDragOver}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setLocationDropActive(false)
-      }}
-      onDrop={onLocationDrop}
-    >
+    <div ref={tabsHeaderRef} className={styles['tabsHeader']} role="tablist">
       <div className={styles['tabs']}>
         {containers.map((c) => {
           const Icon = resolveIcon(resolveContainerIconName(c, viewDescriptors))
@@ -182,7 +153,6 @@ export function PaneCompositeHeader({ mode, location, partId, activeContainer, o
               onDragEnd={() => {
                 viewDragData.clear()
                 setDropTarget(undefined)
-                setLocationDropActive(false)
               }}
               onDragOver={onTabDragOver(c.id)}
               onDragLeave={(e) => {
