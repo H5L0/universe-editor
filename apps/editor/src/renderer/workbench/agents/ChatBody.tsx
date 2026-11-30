@@ -29,7 +29,7 @@ import {
   type MutableRefObject,
 } from 'react'
 import { useVirtualizer, type Virtualizer, type VirtualItem } from '@tanstack/react-virtual'
-import { Bot, History, Loader2, Plus } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import {
   autorun,
   createNamedLogger,
@@ -41,11 +41,9 @@ import {
   IContextKeyService,
   ILoggerService,
   localize,
-  runWithInvocationModifiers,
   URI,
-  type IInvocationModifiers,
 } from '@universe-editor/platform'
-import { useExecuteCommand, useObservable, useOptionalService, useService } from '../useService.js'
+import { useObservable, useOptionalService, useService } from '../useService.js'
 import {
   IAcpSessionService,
   type IAcpSession,
@@ -2358,12 +2356,6 @@ function ChatScroll({
 }
 
 function EmptySessionHint() {
-  const executeCommand = useExecuteCommand()
-
-  const run = (commandId: string, e: IInvocationModifiers): void => {
-    void runWithInvocationModifiers(e, () => executeCommand(commandId))
-  }
-
   return (
     <section className={styles['emptySessionHint']} data-testid="acp-empty-session-hint">
       <div className={styles['emptyHintHeader']}>
@@ -2371,42 +2363,8 @@ function EmptySessionHint() {
           {localize('acp.emptySession.title', 'This session is empty')}
         </h2>
         <p className={styles['emptyHintText']}>
-          {localize(
-            'acp.emptySession.text',
-            'Ask below, or use session actions to switch context.',
-          )}
+          {localize('acp.emptySession.text', 'Ask below to get started.')}
         </p>
-      </div>
-      <div className={styles['emptyHintSection']}>
-        <div className={styles['emptyHintSectionTitle']}>
-          {localize('acp.emptySession.start', 'Start')}
-        </div>
-        <div className={styles['emptyHintActions']}>
-          <button
-            type="button"
-            className={styles['emptyHintButton']}
-            onClick={(e) => run('workbench.action.agent.newSession', e)}
-          >
-            <Plus size={14} strokeWidth={1.75} className={styles['emptyHintIcon']} />
-            <span>{localize('acp.emptySession.newSession', 'New session')}</span>
-          </button>
-          <button
-            type="button"
-            className={styles['emptyHintButton']}
-            onClick={(e) => run('workbench.action.agent.resumeSession', e)}
-          >
-            <History size={14} strokeWidth={1.75} className={styles['emptyHintIcon']} />
-            <span>{localize('acp.emptySession.resumeSession', 'Resume previous')}</span>
-          </button>
-          <button
-            type="button"
-            className={styles['emptyHintButton']}
-            onClick={(e) => run('workbench.action.agent.selectAgent', e)}
-          >
-            <Bot size={14} strokeWidth={1.75} className={styles['emptyHintIcon']} />
-            <span>{localize('acp.emptySession.chooseAgent', 'Choose agent')}</span>
-          </button>
-        </div>
       </div>
       <div className={styles['emptyHintSection']}>
         <div className={styles['emptyHintSectionTitle']}>

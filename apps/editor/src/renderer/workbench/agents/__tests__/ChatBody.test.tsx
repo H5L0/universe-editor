@@ -1906,7 +1906,7 @@ describe('ChatBody — pinned plan bar keyboard navigation', () => {
 })
 
 describe('ChatBody — empty session hint', () => {
-  it('shows session, prompt, and keyboard hints before the first visible item', () => {
+  it('shows only session-scoped hints before the first visible item', () => {
     const { container } = renderChat(makeSession('s1', []))
     expect(container.querySelector('[data-testid="acp-empty-session-hint"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="acp-chat"]')?.className).toContain(
@@ -1914,9 +1914,11 @@ describe('ChatBody — empty session hint', () => {
     )
 
     const text = container.textContent ?? ''
-    expect(text).toContain('New session')
-    expect(text).toContain('Resume previous')
-    expect(text).toContain('Choose agent')
+    // Global / creation actions (new, resume, choose agent) belong to the
+    // session list, not this session's page — they must not leak into the hint.
+    expect(text).not.toContain('New session')
+    expect(text).not.toContain('Resume previous')
+    expect(text).not.toContain('Choose agent')
     expect(text).toContain('Commands')
     expect(text).toContain('Mention files')
     expect(text).toContain('Add context')
@@ -1984,26 +1986,6 @@ describe('ChatBody — empty session hint', () => {
     )
     expect(container.querySelector('[data-testid="acp-session-replaying"]')).toBeNull()
     expect(container.querySelector('[data-testid="acp-timeline"]')).not.toBeNull()
-  })
-
-  it('runs the existing session action commands from the hint', () => {
-    const commands: string[] = []
-    const inst = makeInstantiation(undefined, (id) => commands.push(id))
-    const { getByText } = render(
-      <ServicesContext.Provider value={inst}>
-        <ChatBody session={makeSession('s1', [])} />
-      </ServicesContext.Provider>,
-    )
-
-    fireEvent.click(getByText('New session'))
-    fireEvent.click(getByText('Resume previous'))
-    fireEvent.click(getByText('Choose agent'))
-
-    expect(commands).toEqual([
-      'workbench.action.agent.newSession',
-      'workbench.action.agent.resumeSession',
-      'workbench.action.agent.selectAgent',
-    ])
   })
 })
 
