@@ -109,6 +109,7 @@ export function isRepeatableChange(command: VimCommand): boolean {
 export function isWriteCommand(command: VimCommand): boolean {
   return (
     isRepeatableChange(command) ||
+    (command.type === 'multi-cursor-operator' && command.operator !== 'y') ||
     command.type === 'undo' ||
     command.type === 'redo' ||
     command.type === 'visual-block-insert'
@@ -121,6 +122,7 @@ export function withCount(command: VimCommand, count: number): VimCommand {
     case 'operator':
     case 'operator-textobject':
     case 'linewise':
+    case 'multi-cursor-operator':
     case 'delete-char':
     case 'substitute-char':
     case 'paste':

@@ -399,6 +399,72 @@ describe('VimModeService', () => {
     expect(leader?.keys).toEqual([',', 'f'])
   })
 
+  it('keeps Ctrl+D as Vim half-page by default and opts in to add-next', () => {
+    const base = create({ 'vim.enabled': true })
+    expect(
+      base.service
+        .getEffectiveKeymap('editor')
+        .some((entry) => entry.id === 'editor.multiCursor.addNext'),
+    ).toBe(false)
+
+    const { service, config } = create({
+      'vim.enabled': true,
+      'vim.multiCursor.ctrlD': 'addNext',
+    })
+    const entry = service
+      .getEffectiveKeymap('editor')
+      .find((candidate) => candidate.id === 'editor.multiCursor.addNext')
+    expect(entry).toMatchObject({
+      keys: ['ctrl+d'],
+      command: 'editor.action.addSelectionToNextFindMatch',
+      surfaces: ['editor'],
+      when: 'vimNormalMode && !vimVisualMode',
+    })
+    expect(
+      service
+        .getEffectiveKeymap('list')
+        .some((candidate) => candidate.id === 'editor.multiCursor.addNext'),
+    ).toBe(false)
+
+    config.set('vim.multiCursor.ctrlD', 'scroll')
+    config.fire('vim.multiCursor.ctrlD')
+    expect(
+      service
+        .getEffectiveKeymap('editor')
+        .some((candidate) => candidate.id === 'editor.multiCursor.addNext'),
+    ).toBe(false)
+  })
+
+  it('lets a user vim.keymap entry on ctrl+d win over the opt-in', () => {
+    const { service } = create({
+      'vim.enabled': true,
+      'vim.multiCursor.ctrlD': 'addNext',
+      'vim.keymap': [{ keys: ['ctrl+d'], command: 'user.myAddNext', surfaces: ['editor'] }],
+    })
+    const withCtrlD = service
+      .getEffectiveKeymap('editor')
+      .filter((entry) => entry.keys[0] === 'ctrl+d')
+    expect(withCtrlD).toHaveLength(1)
+    expect(withCtrlD[0]?.command).toBe('user.myAddNext')
+  })
+
+  it('lets vim.keymap override the opt-in by id and inherit its command', () => {
+    const { service } = create({
+      'vim.enabled': true,
+      'vim.multiCursor.ctrlD': 'addNext',
+      'vim.keymap': [{ id: 'editor.multiCursor.addNext', keys: ['ctrl+d'] }],
+    })
+    const withCtrlD = service
+      .getEffectiveKeymap('editor')
+      .filter((entry) => entry.keys[0] === 'ctrl+d')
+    expect(withCtrlD).toHaveLength(1)
+    expect(withCtrlD[0]).toMatchObject({
+      id: 'editor.multiCursor.addNext',
+      command: 'editor.action.addSelectionToNextFindMatch',
+      surfaces: ['editor'],
+    })
+  })
+
   it('lets vim.keymap user entries replace defaults by id and append new ones', () => {
     const { service } = create({
       'vim.enabled': true,

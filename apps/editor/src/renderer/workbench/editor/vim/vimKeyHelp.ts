@@ -75,6 +75,9 @@ const EXTRA_ROWS: readonly (readonly [keyof Groups, string, string])[] = [
   ['editing', 'Esc / Ctrl+[', 'Leave Insert mode'],
   ['window', 'Ctrl+E', 'Scroll the window down by lines'],
   ['window', 'Ctrl+Y', 'Scroll the window up by lines'],
+  ['editing', 'Ctrl+Shift+L', 'Select all occurrences of the selection'],
+  ['editing', 'Ctrl+Alt+Down / Up', 'Add a cursor below or above'],
+  ['editing', 'Esc (multiple cursors)', 'Collapse multiple cursors to the primary cursor'],
 ]
 
 /** Drop later rows that repeat an earlier (group, keys) pair. */

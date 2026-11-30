@@ -7,7 +7,7 @@ import type { monaco } from '../../monaco/MonacoLoader.js'
 import { createVimEditorController } from '../vimEditorController.js'
 import { resetVimRegisterForTests, setVimRegister } from '../vimRegisters.js'
 import { getLastVimSearch, resetVimSearchForTests } from '../vimSearch.js'
-import type { VimEditor, VimRange } from '../vimTypes.js'
+import type { VimEditor, VimEditorSelection, VimRange } from '../vimTypes.js'
 
 interface FakeConfig {
   get<T>(key: string): T | undefined
@@ -49,11 +49,15 @@ interface FakeFoldRegion {
 }
 
 function createFakeEditor(lines: string[], doc: Document = document) {
-  let selection: VimRange = {
+  let selection: VimEditorSelection = {
     startLineNumber: 1,
     startColumn: 1,
     endLineNumber: 1,
     endColumn: 1,
+    selectionStartLineNumber: 1,
+    selectionStartColumn: 1,
+    positionLineNumber: 1,
+    positionColumn: 1,
   }
   const focusListeners: (() => void)[] = []
   const blurListeners: (() => void)[] = []
@@ -90,6 +94,10 @@ function createFakeEditor(lines: string[], doc: Document = document) {
         startColumn: position.column,
         endLineNumber: position.lineNumber,
         endColumn: position.column,
+        selectionStartLineNumber: position.lineNumber,
+        selectionStartColumn: position.column,
+        positionLineNumber: position.lineNumber,
+        positionColumn: position.column,
       }
     }),
     setSelections: vi.fn(),
@@ -318,6 +326,10 @@ describe('createVimEditorController', () => {
       startColumn: 1,
       endLineNumber: 2,
       endColumn: 1,
+      selectionStartLineNumber: 2,
+      selectionStartColumn: 1,
+      positionLineNumber: 2,
+      positionColumn: 1,
     })
     controller.dispose()
   })

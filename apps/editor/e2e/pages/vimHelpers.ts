@@ -13,7 +13,7 @@ import { expect } from '@playwright/test'
 import { mkTempDir } from '@universe-editor/e2e-harness'
 
 /** Write a USER-scope Vim setting and wait for it to be readable. */
-async function setVimConfig(page: Page, key: string, value: unknown): Promise<void> {
+export async function setVimConfig(page: Page, key: string, value: unknown): Promise<void> {
   // Cold start hydrates user settings after the first frame; a write before
   // that point is lost without a retry (the configuration subscription is
   // registered at the end of initialize()).

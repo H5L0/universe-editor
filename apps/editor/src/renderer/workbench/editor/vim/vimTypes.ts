@@ -259,6 +259,17 @@ export type VimCommand =
   | { readonly type: 'surround-delete'; readonly delimiter: VimSurroundDelimiter }
   /** `dd`/`yy`/`>>`: `count` whole lines starting at the cursor. */
   | { readonly type: 'linewise'; readonly operator: VimOperator; readonly count: number }
+  /**
+   * `d`/`c`/`y` while several non-empty selections are live: apply the operator
+   * to every selection directly instead of waiting for a motion.
+   */
+  | {
+      readonly type: 'multi-cursor-operator'
+      readonly operator: 'd' | 'c' | 'y'
+      readonly count: number
+    }
+  /** Idle Esc with several cursors: collapse them onto the primary one. */
+  | { readonly type: 'multi-cursor-collapse' }
   /** `count` repeats the typed text (`3ifoo<Esc>`); absent means once. */
   | {
       readonly type: 'enter-insert'
@@ -411,6 +422,23 @@ export interface VimSelection {
   readonly positionColumn: number
 }
 
+/** A Monaco selection as the Vim core reads it: range plus direction-carrying caret. */
+export interface VimEditorSelection extends VimRange, VimSelection {}
+
+/**
+ * What the live Monaco selections represent. Derived per keystroke instead of
+ * tracked, so native multi-cursor gestures (`Ctrl+Shift+L`, `Ctrl+Alt+Down`,
+ * Alt+Click) need no bookkeeping.
+ */
+export type MultiCursorKind = 'none' | 'carets' | 'selections'
+
+/** Live selection state handed to the reducer; it decides Normal-key meaning. */
+export interface VimKeyContext {
+  readonly multiCursor: MultiCursorKind
+  /** Monaco's selection count; one non-empty mouse selection is not "multiple". */
+  readonly selectionCount: number
+}
+
 export interface VimEdit {
   readonly range: VimRange
   readonly text: string | null
@@ -437,7 +465,7 @@ export interface VimTextModel extends VimLineReader {
  */
 export interface VimEditor {
   getModel(): VimTextModel | null
-  getSelections(): readonly VimRange[] | null
+  getSelections(): readonly VimEditorSelection[] | null
   setPosition(position: VimMonacoPosition, source?: string): void
   setSelections(selections: VimSelection[], source?: string): void
   executeEdits(source: string, edits: VimEdit[]): boolean

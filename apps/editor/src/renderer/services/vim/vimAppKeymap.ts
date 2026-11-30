@@ -199,3 +199,16 @@ export const VIM_APP_KEYMAP: readonly IVimKeymapEntry[] = [
   ...LEADER_ENTRIES,
   ...EDITOR_ENTRIES,
 ]
+
+/**
+ * Opt-in alternative to Vim's `Ctrl+D` half-page scroll (`vim.multiCursor.ctrlD`):
+ * `vimModeService` appends this only when the setting asks for it and the user
+ * has not claimed `ctrl+d` themselves.
+ */
+export const VIM_CTRL_D_ADD_NEXT_ENTRY: IVimKeymapEntry = {
+  id: 'editor.multiCursor.addNext',
+  keys: ['ctrl+d'],
+  command: 'editor.action.addSelectionToNextFindMatch',
+  surfaces: ['editor'],
+  when: 'vimNormalMode && !vimVisualMode',
+}

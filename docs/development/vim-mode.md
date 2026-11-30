@@ -65,9 +65,10 @@ Vim 模式是**工作台级**能力，不在 Monaco 内注册原生命令，也�
 | `vimTextObjects.ts` | **`VIM_TEXT_OBJECTS`**：`w W " ' \` ( [ { < p t`（含 `b` / `B` / 闭括号别名），`i` / `a` 两种；`findVimSurroundPair` 只取两个定界符位置（不吞空白），供 `cs` / `ds` |
 | `vimSurround.ts` | `ys` / `cs` / `ds` / Visual `S` 的定界符表：键（含 `b` / `B` / 闭括号 / 引号）→ 规范化 delimiter + 开闭串；`VISUAL_SURROUND_KEYS` 只放没有其它 Visual 绑定的 `(` `)` `'` `` ` `` |
 | `vimVisual.ts` | `VISUAL_ACTION_KEYS` / `VISUAL_G_ACTION_KEYS`（Visual 下的 `d y c > < ~ u U J r p P…`）、anchor/cursor → Monaco 选区、块选区的逐行范围、`visualExtent`（供 `.` 重放） |
+| `vimSelections.ts` | 多选区纯函数：`readSelections` / `selectionCaret` / `multiCursorKind`（`none` / `carets` / `selections`）、`dedupePositions`、`normalizeCharRanges`（合并真正重叠的 charwise 范围，相邻保持独立） |
 | `vimRegisters.ts` | 窗口级寄存器：`""`、`"0`、编号删除寄存器 `"1`–`"9`、小删除寄存器 `"-`、`"a`–`"z`（大写追加）、`"_`；`"+` / `"*` 只在此识别名字，读写在 controller |
 | `vimSession.ts` | 跨编辑器的 `.` 重复（最近一次可重复改动）与 `;` `,` 的最近一次 find；`isRepeatableChange` / `withCount` |
-| `vimEdits.ts` | 缓冲区改动：operator 的 host 实现、`x/s/r/~/p/J`、Visual 动作、surround（`ys` / `cs` / `ds`：charwise 内联包裹、linewise 定界符各占一行并用 buffer 的 EOL、`cs` / `ds` 只替换两个定界符字符）、`enterInsert` / `exitInsert`（**Insert 退出：关闭 undo 组并把光标左移一格**）、undo 分组（每个 Normal 命令一个 `u` 步；`cw`/`s`/`o` 与随后输入共一组） |
+| `vimEdits.ts` | 缓冲区改动：operator 的 host 实现、`x/s/r/~/p/J`、Visual 动作、surround（`ys` / `cs` / `ds`：charwise 内联包裹、linewise 定界符各占一行并用 buffer 的 EOL、`cs` / `ds` 只替换两个定界符字符）、`enterInsert` / `exitInsert`（**Insert 退出：关闭 undo 组并把光标左移一格**）、undo 分组（每个 Normal 命令自带 undo stop；`cw`/`s`/`o` 的删除/换行之后，Monaco 的 typing operation 会为输入再压一个 stop，所以 `u` 先撤销输入、再撤销删除） |
 | `vimViewport.ts` | 折叠 / 屏幕行 motion、`zt/zz/zb`、`H/M/L`、`[z/]z`、`Ctrl+E/Y`（粘性滚动高度修正见下） |
 | `vimSearch.ts` / `vimSearchController.ts` / `vimSearchWidget.ts` / `vimSearch.css` | 字面量搜索纯逻辑（smartcase、`\c`/`\C`、wrapscan）/ `/ ? n N * #` 与 hlsearch 生命周期 / 搜索框 widget（IME 组合守卫） |
 | `vimInputMethod.ts` | **窗口级**输入法归属（owner 模型）：`requestInputMethod(owner, service, desired)` 只在状态迁移时发 IPC 并串行化；`releaseInputMethod(owner, service)` 仅当前持有英文的 owner 才生效。编辑器 controller / 终端 Normal / `VimImeCoordinator` 共用 |
@@ -228,7 +229,7 @@ reducer 是纯函数：`VimState = { mode, count, operatorCount, pendingOperator
 
 ### Visual / `.` / 寄存器 / 光标
 
-- **Visual**：controller 持有 `anchor` + `cursor` 两个**落在字符上**的位置并渲染成 Monaco 选区，从不回读 Monaco 的选区（所以 `o` 换端后选区在两个方向都是闭区间）。`v` / `V` / `Ctrl+V` 互相切换，同键再按退出；`gv` 重选上次区域；Visual 下 `i` / `a` 取文本对象并扩展选区：重复 `iw`/`ip` 扩到下一个，重复 `i(` / `a(` 等括号对象逐层向外扩展，反向选区（`o` 换端后）的 `iw` 向前扩展。`gv` 重选的区域按当前文档裁剪，越界不抛。undo / redo 后清掉残留选区（`collapseResidualSelection`）。子模式经 `onSubModeChange` → `vimModeService.setEditorSubMode`，对 context key 而言仍是 `vimNormalMode`，另有 `vimVisualMode`；状态栏文字区分 `VISUAL` / `V-LINE` / `V-BLOCK`。Visual 下的 `Esc`：有待定前缀先取消，再按才退出。
+- **Visual**：controller 持有 `anchor` + `cursor` 两个**落在字符上**的位置并渲染成 Monaco 选区，从不回读 Monaco 的选区（所以 `o` 换端后选区在两个方向都是闭区间）。`v` / `V` / `Ctrl+V` 互相切换，同键再按退出；`gv` 重选上次区域；Visual 下 `i` / `a` 取文本对象并扩展选区：重复 `iw`/`ip` 扩到下一个，重复 `i(` / `a(` 等括号对象逐层向外扩展，反向选区（`o` 换端后）的 `iw` 向前扩展。`gv` 重选的区域按当前文档裁剪，越界不抛。undo / redo 后清掉残留选区（`collapseResidualSelection`；多选区时保留，交给 Esc 收拢）。子模式经 `onSubModeChange` → `vimModeService.setEditorSubMode`，对 context key 而言仍是 `vimNormalMode`，另有 `vimVisualMode`；状态栏文字区分 `VISUAL` / `V-LINE` / `V-BLOCK`。Visual 下的 `Esc`：有待定前缀先取消，再按才退出。
 - **Surround**：`ys{motion|textobject|s}{char}` 复用 `d` 的范围推导包裹目标（垂直 motion 与 linewise 文本对象让定界符各占一行，并用 buffer 自己的 EOL；charwise 目标用 `getValueInRange` 取原文，CRLF 不被改写）。Visual 下 `(` `)` `'` `` ` `` 直接包裹选区，`S{char}` 是兜底（`"` `[` `{` `<` 等符号已被寄存器 / 段落 / 缩进 / 前缀占用）；Visual `S` 原先的「change 整行」语义随之移除，`R` 保留。`cs{old}{new}` / `ds{char}` 走 `findVimSurroundPair`（引号不吞相邻空白），找不到成对定界符即 no-op、不写 undo、不覆盖 `.` 的重放记录；Visual block 下 no-op。
 - **`.` 重复**：`runCommand` 用 `changeFor` 记录最近一次可重复改动（yank 与移动不记）；开了 Insert 会话的改动（`cw`、`o`、`A`…）在会话结束时连同输入文本一并存档（`finishInsertSession`），`.` 重放时先跑命令再重放 Insert 会话。会话记录的是**按键流**（`VimInsertReplay`：`type` / `delete-left` / `delete-right` / `tab`），重放时以 `keyboard` 来源触发 Monaco 编辑命令，所以自动缩进 / 自动闭合会重新触发；记录期间出现方向键等移动则截断（只重放移动之前的按键）；按键流不可信（IME 组合、Ctrl 组合键、程序化输入）时退回字面文本（`typeText`）。Visual operator 存 `visualExtent`，重放时在光标处造同等大小的选区。`3.` 用新计数替换并成为后续 `.` 的计数。`.` 状态在 `vimSession.ts`，**窗口级**，跨分屏共享。块 `c` 因每行一个光标无法重放，不记录。
 - **寄存器**：`vimRegisters.ts` 管 `""` / `"0` / 编号 `"1`–`"9` / 小删除 `"-` / 具名（大写追加）/ 黑洞；写入总会落到 `""`，只有无寄存器名的 yank 才写 `"0`（delete 不覆盖 `"0`）。无寄存器名的 delete / change 跨行（或整行）时推入编号寄存器 `"1`–`"9`（逐级后移），不跨行的写小删除寄存器 `"-`；Vim 里 `d%` `d/` `dn` `d{` 等总用 `"1` 的例外**未实现**（host 不向寄存器层传 motion）。`"+` / `"*` 及 `vim.useSystemClipboard`（让 `""` 与系统剪贴板互通）在 controller 里经 `readClipboardText` / `writeClipboardText` 异步读写；从剪贴板读回的文本若与自己上次写入的相同，则保留 linewise / blockwise 形态。读剪贴板失败会降级到内部寄存器，只 `console.debug`。异步粘贴带 `pasteGeneration` / `contentVersion` 守卫：等待剪贴板期间光标或内容变了就放弃，不会粘到错误位置。
@@ -241,6 +242,33 @@ reducer 是纯函数：`VimState = { mode, count, operatorCount, pendingOperator
 - **一个命令一个撤销步**：`3J` 一次 `u` 撤销；`J` 次数是 `count - 1` 次合并（`J` 单次合并两行）。
 - **只读编辑器**：`isReadOnly` 为真时写命令（`isWriteCommand`）被 `refuseWrite` 拒绝——不改缓冲区、不进 Insert、Visual 的 `c` / `d` 直接退出 Visual；移动与 `y` 照常；Insert 中缓冲区变只读会被踢回 Normal。Swarm diff、提交变更、时间线已提交修订、Perforce shelved/提交、Explorer 对比等只读快照 diff 的两侧都是不可变快照；modified 侧挂 Vim 后移动、搜索、`y` 与 `]c` / `[c` 正常，写键被忽略。
 - **文本对象与 `d}`**：`}` / `{` 是 exclusive charwise motion，`d}` 套用 Vim 的 o_v 规则（终点落在第 1 列时收到上一行行尾，起点在缩进内则变整行删除；停在末行时 `}` 取末行最后一个字符、inclusive）；引号对象按 Vim `current_quote` 取（光标前最近的引号开串、不看奇偶；光标前无引号则取之后的第一个）。`v$` 包含换行。`I` 到首个非空白字符，`gI` 到第 1 列。
+
+### 多光标
+
+Monaco 原生支持多选区、多光标输入与 undo 的 selection 快照，Vim 内核只需学会读写它，不另建光标引擎。**不持久化「多光标模式」**：每次按键前从 Monaco selections 派生 `MultiCursorKind`（`vimSelections.ts`）：
+
+- `none`：单个空 selection（或 Visual 期间，见下）。
+- `carets`：多个 selection 且全部为空。
+- `selections`：至少一个非空 selection。单个非空选区也算——普通鼠标拖选后 `d/c/y` 直接作用于选区，与 VS Code / VSCodeVim 一致；代价是纯 Vim 的 `dl` 语义不适用于已有选区。
+
+派生状态经 `reduceVimKey(state, input, tables, { multiCursor, selectionCount })` 传入 reducer，controller 不另存状态。`selectionCount` 让 reducer 区分「一个鼠标选区」和真正的多选区（单选区仍走空闲 Esc 的常规逻辑）。Visual 下强制 `'none'`：controller 自管 `anchor`/`cursor`，MultiCursor 分支若介入会与 `dropStaleVisual()` 冲突。`controller.multiCursorCommandsKind()` 只在 `carets` 或多选区时启用拒绝闸门与 `changeFor` 抑制；单个非空选区只把 `d/c/y` 路由到选区 operator，`p` / `.` / `J` 等 Normal 命令照常执行。
+
+| 能力 | 落点 | 语义 |
+| --- | --- | --- |
+| `gb` | `DEFAULT_PREFIX_TABLES.g` 的 `b` 条目（`normalOnly: true`、`noOperator: true`） | 执行 `editor.action.addSelectionToNextFindMatch`；Visual 下由 `resolvePrefixKey` 拒绝、`vimPendingHints` 的 Visual g 表过滤 |
+| `Ctrl+Shift+L` / `Ctrl+Alt+↓↑` | 不由 Vim 处理（`isNativeMultiCursorChord` 在 Normal 透传，Visual 吞掉） | 沿用 Monaco 原生命令。Visual 吞掉是为了避免 Monaco 改选区而 controller 的 `visual` 状态不同步 |
+| motion | controller 的 motion handler | `carets` 下逐 caret 调 `resolveMotionAt()`；解析失败的 caret 原地不动；`setCursors()` 后清空 `desiredColumn` / `desiredDisplayOffset`。`selections` 下先收拢到 caret 再走单光标路径 |
+| `d/c/y` + motion | `edits.runOperatorAtCursors()` | 逐 caret 推导目标、按 range 去重，再把所有范围 `normalizeCharRanges()`（重叠合并、相邻独立）后才生成寄存器内容与删除范围——重叠的 `dj` / `yG` 不会在寄存器里出现两次。寄存器按文档序以 `\n` 连接，全部 linewise 时标记 linewise；linewise yank 的落点保留原列 |
+| `selections` 下的 `d/D/c/C/y/Y` | reducer 产出 `multi-cursor-operator`（不进入 operator-pending）→ `edits.runSelectionOperator()` | 非空 selection 直接取范围，空 selection 退化为 `x/s/y` 的单字符语义（`X` 的方向会传进来）；同样 normalize + 去重。已有 `pendingOperator` 时不再短路，避免 `>` 后按 `d` 绕过「第二个操作符非法」的守卫 |
+| `x/s/r/~/X` | `vimEdits.ts` 按 kind 分派 | 有非空选区时作用于每个选区（`X` 对空 caret 向左取字符），否则作用于每个 caret；`insertPositionsAt()` 为 `i/a/I/A` 逐 selection 放 caret（`I/A` 按行去重），直接 `editor.setSelections` 而非 `setPosition`，避免 Normal 的 clamp 把行尾插入挤回上一字符。`u` / `Ctrl+R` 仍走 undo / redo |
+| 删除执行 | `deleteTargets()` / `changeTargets()` | 前者 `pushUndoStop()` → `setSelections(rangesToSelections(...))` → `trigger('keyboard', 'deleteLeft', null)` →（非 `c`）`pushUndoStop()`。后者供 `c` 使用：范围与「空目标处的 caret」一起交给 Monaco，范围为空时也进入 Insert。复用 Monaco 对每个非空 selection 生成独立 ReplaceCommand 的行为；删除与 `d` 命令各成一个 undo 组，`c` 之后输入的文本由 Monaco 的 typing operation 另起一步（与单光标 `cw` 一致，不是本功能引入的差异） |
+| Esc | reducer 的 Normal 空闲分支 | 有待定前缀/计数/operator 时先取消；否则多 caret / 多选区发 `multi-cursor-collapse` 收拢到主 caret。单个非空鼠标选区保持常规空闲 Esc（清搜索高亮 / 交焦点）。Insert 的 Esc 走既有 `exitInsert()` |
+| Insert | `InsertRecording.multi` | 输入完全交给 Monaco；多光标 Insert 不记录 `.`、不统计 typed text（`changeFor` 在真正的多光标下返回 null） |
+| 首版不支持 | `multiCursorRefusal()` | `p` / `J` / `.` / search / linewise / text object / surround / Visual 系列，以及会只移动主光标的 `H/M/L` / `zt/zz/zb` / `[z/]z` 在多光标下拒绝并经 `onUnsupportedKey` 提示；只读检查先于拒绝。`y` 与 motion 不禁 |
+
+`vim.multiCursor.ctrlD`（默认 `scroll`）为 `Ctrl+D` 提供显式 opt-in：`vimModeService.getEffectiveKeymap('editor')` 在值为 `addNext` 时把 `VIM_CTRL_D_ADD_NEXT_ENTRY` 加入基础表，合并后再检查 `ctrl+d`：若用户映射或其他内置条目也占用该键，则过滤掉 opt-in（`respectUserCtrlD`）。用户按 id 覆盖 `editor.multiCursor.addNext` 时仍从内置条目继承 `command` / `surfaces` / `when`。默认不抢半页下滚——这是 VSCodeVim 长期未解的冲突，`gb` 是推荐的等价主键。
+
+后续阶段（未实现）：linewise 多光标、多选区 Visual、多光标 `.` / `p` / text object / surround、`gb` 的 core remap、每 cursor 独立期望列、状态栏光标计数。
 
 ### 编辑器滚动命令（`vimViewport.ts` / `vimEditorController`）
 

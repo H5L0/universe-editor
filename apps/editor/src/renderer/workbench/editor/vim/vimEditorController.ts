@@ -52,6 +52,13 @@ import {
 } from './vimKeymap.js'
 import { computeVimPendingHint } from './vimPendingHints.js'
 import { clampNormalPosition } from './vimMotions.js'
+import {
+  caretSelection,
+  dedupePositions,
+  multiCursorKind,
+  readSelections,
+  selectionCaret,
+} from './vimSelections.js'
 import { getVimRegister, isVimClipboardRegister, type VimRegisterContent } from './vimRegisters.js'
 import { createVimSearchController } from './vimSearchController.js'
 import {
@@ -75,6 +82,7 @@ import {
   type VimEditor,
   type VimLastChange,
   type VimMode,
+  type MultiCursorKind,
   type VimMotion,
   type VimMotionArgs,
   type VimPosition,
@@ -190,6 +198,8 @@ interface InsertRecording {
   opaque: boolean
   /** The caret was moved by arrow keys; Vim's `.` only repeats what was typed afterwards. */
   movedAway: boolean
+  /** The session started with several cursors: no `.` replay, no counted insert. */
+  readonly multi: boolean
 }
 
 /** The same cursor column that j / k keep, remembered together with where we left the cursor. */
@@ -377,9 +387,24 @@ export function createVimEditorController(
   }
 
   function editorPosition(): VimPosition {
-    const selection = (editor.getSelections() ?? [])[0]
+    const selection = readSelections(editor)[0]
     if (selection === undefined) return { line: 1, column: 1 }
-    return { line: selection.startLineNumber, column: selection.startColumn }
+    return selectionCaret(selection)
+  }
+
+  /** What the live Monaco selections mean for this keystroke; Visual keeps its own single range. */
+  function readMultiCursorKind(): MultiCursorKind {
+    return visual !== null ? 'none' : multiCursorKind(readSelections(editor))
+  }
+
+  /**
+   * Commands that cannot run per cursor are refused only for real multi-cursor
+   * states. One non-empty mouse selection still routes `d/c/y` to the selection
+   * operator, but keeps the ordinary Normal meaning for everything else.
+   */
+  function multiCursorCommandsKind(): MultiCursorKind {
+    const kind = readMultiCursorKind()
+    return kind === 'selections' && readSelections(editor).length <= 1 ? 'none' : kind
   }
 
   /** In Visual mode the cursor is the selection's moving end, not Monaco's caret. */
@@ -417,6 +442,31 @@ export function createVimEditorController(
     editor.revealPositionInCenterIfOutsideViewport(monacoPosition)
   }
 
+  /** One caret per position, deduped and clamped; a single position keeps the old scroll behaviour. */
+  function setCursors(positions: readonly VimPosition[]): void {
+    const model = editor.getModel()
+    const clamped = dedupePositions(
+      positions.map((position) =>
+        model === null ? position : clampNormalPosition(model, position),
+      ),
+    )
+    const first = clamped[0]
+    if (first === undefined) return
+    if (clamped.length === 1) {
+      moveCursor(first)
+      return
+    }
+    editor.setSelections(clamped.map(caretSelection), 'vim')
+    editor.revealPositionInCenterIfOutsideViewport(toMonaco(first))
+  }
+
+  /** Esc with several cursors: keep the primary one, drop the rest. */
+  function collapseMultiCursor(): void {
+    const selection = readSelections(editor)[0]
+    if (selection === undefined) return
+    setCursors([selectionCaret(selection)])
+  }
+
   /** Something other than Vim moved the caret in Visual mode (H/M/L, a click): follow it. */
   function followEditorCursor(): void {
     if (visual === null || selectionKey() === renderedSelectionKey) return
@@ -444,6 +494,7 @@ export function createVimEditorController(
         ops: [],
         opaque: false,
         movedAway: false,
+        multi: readMultiCursorKind() !== 'none',
       }
     }
     state = { ...state, mode }
@@ -527,6 +578,7 @@ export function createVimEditorController(
     editor,
     getCursor,
     moveCursor,
+    setCursors,
     setMode,
     onRegisterWrite: writeToClipboard,
     closedFoldAt: viewport.closedFoldAt,
@@ -575,7 +627,8 @@ export function createVimEditorController(
   function finishInsertSession(): void {
     const recording = insertRecording
     insertRecording = null
-    if (recording !== null) {
+    // A multi-cursor Insert has no single text to replay with `.`.
+    if (recording !== null && !recording.multi) {
       const { literal, replay } = summarizeInsert(recording)
       repeatInsertedText(recording.command, literal)
       if (recording.change !== null && !replaying) {
@@ -684,23 +737,27 @@ export function createVimEditorController(
       const model = editor.getModel()
       if (model === null) return
       recordFind(command.motion, command.char)
-      const cursor = getCursor()
       const baseArgs = motionArgs(command.char)
-      const display = displayMotion(model, command.motion, cursor)
-      // A wrapped `gj`/`gk` keeps its own screen column; everywhere else it is
-      // the j/k path (including when soft wrapping is off).
-      const lineVertical =
-        command.motion === 'j' ||
-        command.motion === 'k' ||
-        ((command.motion === 'gj' || command.motion === 'gk') && display === null)
-      // j / k aim for the column the cursor had before a short line clamped it.
-      const want = lineVertical ? (currentDesiredColumn(cursor) ?? cursor.column) : null
-      const target = viewport.resolveScreenMotion(
+      if (readMultiCursorKind() !== 'none') {
+        setCursors(
+          readSelections(editor).map((selection) => {
+            const cursor = selectionCaret(selection)
+            const resolved = resolveMotionAt(model, command.motion, command.count, baseArgs, cursor)
+            // A motion that cannot move from one caret leaves that caret where it was.
+            return resolved.target ?? cursor
+          }),
+        )
+        desiredColumn = null
+        desiredDisplayOffset = null
+        return
+      }
+      const cursor = getCursor()
+      const { target, display, lineVertical, want } = resolveMotionAt(
         model,
-        want === null ? cursor : { line: cursor.line, column: want },
         command.motion,
         command.count,
-        display === null ? baseArgs : { ...baseArgs, displayOffset: display.offset },
+        baseArgs,
+        cursor,
       )
       if (target === null) return
       moveCursor(target)
@@ -730,6 +787,18 @@ export function createVimEditorController(
       recordFind(command.motion, command.char)
       const model = editor.getModel()
       const baseArgs = motionArgs(command.char)
+      if (multiCursorCommandsKind() !== 'none') {
+        const display = model === null ? null : displayMotion(model, command.motion, getCursor())
+        const done = edits.runOperatorAtCursors(
+          command.operator,
+          command.motion,
+          command.count,
+          register,
+          display === null ? baseArgs : { ...baseArgs, displayOffset: display.offset },
+        )
+        if (!done) commandFailed = true
+        return
+      }
       const display = model === null ? null : displayMotion(model, command.motion, getCursor())
       const done = edits.runOperator(
         command.operator,
@@ -740,6 +809,12 @@ export function createVimEditorController(
       )
       if (!done) commandFailed = true
     },
+    'multi-cursor-operator'(command, { register }) {
+      if (!edits.runSelectionOperator(command.operator, command.count, register)) {
+        commandFailed = true
+      }
+    },
+    'multi-cursor-collapse': () => collapseMultiCursor(),
     'operator-textobject'(command, { register }) {
       const done = edits.runOperatorTextObject(
         command.operator,
@@ -929,6 +1004,8 @@ export function createVimEditorController(
   /** The change `.` would replay for this command, or null when it is not repeatable. */
   function changeFor(command: VimCommand, register: string | null): VimLastChange | null {
     if (replaying || !isRepeatableChange(command)) return null
+    // Multi-cursor changes have no single-cursor replay; `.` stays with the last one.
+    if (multiCursorCommandsKind() !== 'none') return null
     if (command.type !== 'visual-action' && command.type !== 'surround-add-visual') {
       return { command, register, insertedText: null }
     }
@@ -987,9 +1064,129 @@ export function createVimEditorController(
     return { offset }
   }
 
+  interface ResolvedMotion {
+    readonly target: VimPosition | null
+    readonly display: { readonly offset: number } | null
+    readonly lineVertical: boolean
+    readonly want: number | null
+  }
+
+  /** One motion from one cursor; the controller keeps the column/display memory for the landing. */
+  function resolveMotionAt(
+    model: VimTextModel,
+    motion: VimMotion,
+    count: number,
+    args: VimMotionArgs,
+    cursor: VimPosition,
+  ): ResolvedMotion {
+    const display = displayMotion(model, motion, cursor)
+    // A wrapped `gj`/`gk` keeps its own screen column; everywhere else it is
+    // the j/k path (including when soft wrapping is off).
+    const lineVertical =
+      motion === 'j' || motion === 'k' || ((motion === 'gj' || motion === 'gk') && display === null)
+    // j / k aim for the column the cursor had before a short line clamped it.
+    const want = lineVertical ? (currentDesiredColumn(cursor) ?? cursor.column) : null
+    const target = viewport.resolveScreenMotion(
+      model,
+      want === null ? cursor : { line: cursor.line, column: want },
+      motion,
+      count,
+      display === null ? args : { ...args, displayOffset: display.offset },
+    )
+    return { target, display, lineVertical, want }
+  }
+
+  /**
+   * The key label for a command that has no multi-cursor meaning yet, or null
+   * when it runs normally. `d/c/y` are handled per cursor; linewise, text
+   * objects, paste, `.`, search, surround and Visual commands are deferred.
+   */
+  function multiCursorRefusal(command: VimCommand, kind: MultiCursorKind): string | null {
+    if (kind === 'none') return null
+    switch (command.type) {
+      case 'motion':
+      case 'multi-cursor-operator':
+      case 'multi-cursor-collapse':
+      case 'delete-char':
+      case 'substitute-char':
+      case 'replace-char':
+      case 'toggle-case':
+      case 'exit-insert':
+      case 'undo':
+      case 'redo':
+      case 'editor-command':
+      case 'search-highlight-clear':
+      case 'scroll-viewport':
+      case 'platform-command':
+      case 'visual-enter':
+      case 'visual-exit':
+      case 'visual-reselect':
+        return null
+      // These move Monaco's single primary cursor, silently dropping the rest.
+      case 'goto-viewport-line':
+        return 'H/M/L'
+      case 'reveal-line':
+        return 'z'
+      case 'fold-goto':
+        return '[z/]z'
+      case 'operator':
+        return kind === 'carets' &&
+          (command.operator === 'd' || command.operator === 'c' || command.operator === 'y')
+          ? null
+          : command.operator
+      case 'enter-insert':
+        if (command.placement === 'new-line-below') return 'o'
+        if (command.placement === 'new-line-above') return 'O'
+        return null
+      case 'linewise':
+        return `${command.operator}${command.operator}`
+      case 'operator-textobject':
+        return `${command.operator}${command.around ? 'a' : 'i'}${command.object}`
+      case 'paste':
+        return command.before ? 'P' : 'p'
+      case 'join-lines':
+        return command.keepSpacing === true ? 'gJ' : 'J'
+      case 'repeat-change':
+        return '.'
+      case 'search-open':
+        return command.direction === 'forward' ? '/' : '?'
+      case 'search-repeat':
+        return command.reverse ? 'N' : 'n'
+      case 'search-word':
+        return command.direction === 'forward' ? '*' : '#'
+      case 'surround-add':
+        return 'ys'
+      case 'surround-add-visual':
+        return 'S'
+      case 'surround-change':
+        return 'cs'
+      case 'surround-delete':
+        return 'ds'
+      case 'visual-action':
+      case 'visual-textobject':
+      case 'visual-block-insert':
+      case 'visual-swap':
+        return 'v'
+    }
+  }
+
+  /** Undo the reducer's state change for a command multi-cursor mode cannot run. */
+  function refuseMultiCursor(command: VimCommand, key: string): void {
+    console.debug(`[vim] "${command.type}" has no multi-cursor meaning yet; reporting ${key}`)
+    if (visual !== null) leaveVisual()
+    state = { ...idle(state), mode: state.mode === 'insert' ? 'normal' : state.mode }
+    insertRecording = null
+    onUnsupportedKey?.(key)
+  }
+
   function runCommand(command: VimCommand, register: string | null): void {
     if (isWriteCommand(command) && readOnly()) {
       refuseWrite(command)
+      return
+    }
+    const refusal = multiCursorRefusal(command, multiCursorCommandsKind())
+    if (refusal !== null) {
+      refuseMultiCursor(command, refusal)
       return
     }
     const change = changeFor(command, register)
@@ -1054,7 +1251,11 @@ export function createVimEditorController(
     }
     const wasInsert = state.mode === 'insert'
     dropStaleVisual()
-    const result = reduceVimKey(state, toVimKeyInput(event), prefixTables)
+    const selections = readSelections(editor)
+    const result = reduceVimKey(state, toVimKeyInput(event), prefixTables, {
+      multiCursor: readMultiCursorKind(),
+      selectionCount: selections.length,
+    })
     // An unhandled key still resets a half-typed prefix (`d` then Ctrl+Z).
     state = result.state
     // Monaco never sees the Escape that leaves Insert (we consume it), so the

@@ -35,10 +35,13 @@ describe('computeVimPendingHint', () => {
   it('lists the whole Normal g table with registry descriptions', () => {
     const hint = computeVimPendingHint(after('g'))
     expect(hint?.prefix).toBe('g')
-    expect(hint?.items).toHaveLength(16)
+    expect(hint?.items).toHaveLength(17)
     expect(hint?.items.find((item) => item.key === 'g')?.title).toBe('First line (or line N)')
     expect(hint?.items.find((item) => item.key === '~')?.title).toBe('Toggle case')
     expect(hint?.items.find((item) => item.key === 'h')?.title).toBe('Show hover')
+    expect(hint?.items.find((item) => item.key === 'b')?.title).toBe(
+      'Add a cursor at the next match',
+    )
   })
 
   it('keeps the count in the prefix', () => {
@@ -81,6 +84,7 @@ describe('computeVimPendingHint', () => {
     )
     expect(hint?.items.find((item) => item.key === 'u')?.title).toBe('Lowercase the selection')
     expect(hint?.items.find((item) => item.key === 'U')?.title).toBe('Uppercase the selection')
+    expect(keys).not.toContain('b')
   })
 
   it('lists a linewise repeat, text-object groups, motions and the g group after an operator', () => {

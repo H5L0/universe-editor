@@ -1038,6 +1038,127 @@ describe('reduceVimKey: display-line motions', () => {
   })
 })
 
+describe('reduceVimKey: multi-cursor context', () => {
+  function pressIn(
+    state: VimState,
+    key: string,
+    multiCursor: 'none' | 'carets' | 'selections',
+    modifiers: Partial<Omit<VimKeyInput, 'key'>> = {},
+    selectionCount = multiCursor === 'none' ? 1 : 2,
+  ) {
+    return reduceVimKey(
+      state,
+      { key, ctrl: false, alt: false, meta: false, shift: false, ...modifiers },
+      PREFIX_TABLES,
+      { multiCursor, selectionCount },
+    )
+  }
+
+  function run(multiCursor: 'none' | 'carets' | 'selections', ...keys: string[]) {
+    let state: VimState = INITIAL_VIM_STATE
+    let last = pressIn(state, keys[0]!, multiCursor)
+    state = last.state
+    for (const key of keys.slice(1)) {
+      last = pressIn(state, key, multiCursor)
+      state = last.state
+    }
+    return last
+  }
+
+  it('resolves gb to addSelectionToNextFindMatch in Normal only', () => {
+    expect(run('none', 'g', 'b').command).toEqual({
+      type: 'editor-command',
+      commandId: 'editor.action.addSelectionToNextFindMatch',
+    })
+    const visual = press(INITIAL_VIM_STATE, 'v').state
+    const rejected = run('none', 'v', 'g', 'b')
+    expect(visual.mode).toBe('visual')
+    expect(rejected.command).toBeNull()
+    expect(rejected.unsupported).toBe('b')
+  })
+
+  it('rejects gb after an operator, which cancels instead', () => {
+    const result = run('none', 'd', 'g', 'b')
+    expect(result.command).toBeNull()
+    expect(result.state).toEqual(INITIAL_VIM_STATE)
+  })
+
+  it('applies d/c/y/D/C/Y to selections instead of waiting for a motion', () => {
+    for (const [key, operator] of [
+      ['d', 'd'],
+      ['D', 'd'],
+      ['c', 'c'],
+      ['C', 'c'],
+      ['y', 'y'],
+      ['Y', 'y'],
+    ] as const) {
+      expect(run('selections', key).command, key).toEqual({
+        type: 'multi-cursor-operator',
+        operator,
+        count: 1,
+      })
+    }
+    expect(run('selections', '2', 'd').command).toEqual({
+      type: 'multi-cursor-operator',
+      operator: 'd',
+      count: 2,
+    })
+  })
+
+  it('keeps carets operator-pending and leaves Visual untouched', () => {
+    const carets = run('carets', 'd')
+    expect(carets.command).toBeNull()
+    expect(carets.state.pendingOperator).toBe('d')
+    const visual = press(INITIAL_VIM_STATE, 'v').state
+    expect(pressIn(visual, 'd', 'selections').command).toEqual({
+      type: 'visual-action',
+      action: 'delete',
+      count: 1,
+    })
+  })
+
+  it('keeps the ordinary idle Esc for one non-empty mouse selection', () => {
+    expect(pressIn(INITIAL_VIM_STATE, 'Escape', 'selections', {}, 1).command).toEqual({
+      type: 'search-highlight-clear',
+    })
+  })
+
+  it('does not let a selection swallow a different pending operator', () => {
+    const pending = press(INITIAL_VIM_STATE, '>').state
+    const result = pressIn(pending, 'd', 'selections')
+    expect(result.command).toBeNull()
+    expect(result.unsupported).toBe('d')
+  })
+
+  it('collapses multi-cursor on idle Esc, after cancelling a pending prefix', () => {
+    expect(run('carets', 'Escape').command).toEqual({ type: 'multi-cursor-collapse' })
+    expect(run('selections', 'Escape').command).toEqual({ type: 'multi-cursor-collapse' })
+    const cancelling = run('carets', '2', 'Escape')
+    expect(cancelling.command).toBeNull()
+    expect(cancelling.state).toEqual(INITIAL_VIM_STATE)
+    expect(run('none', 'Escape').command).toEqual({ type: 'search-highlight-clear' })
+  })
+
+  it('swallows native multi-cursor chords in Visual but leaves them to Monaco in Normal', () => {
+    for (const modifiers of [
+      { ctrl: true, alt: true, key: 'ArrowDown' },
+      { ctrl: true, alt: true, key: 'ArrowUp' },
+      { ctrl: true, shift: true, key: 'L' },
+    ]) {
+      const { key, ...rest } = modifiers
+      const visual = press(INITIAL_VIM_STATE, 'v').state
+      const swallowed = pressIn(visual, key, 'none', rest)
+      expect(swallowed.handled, key).toBe(true)
+      expect(swallowed.command, key).toBeNull()
+      expect(swallowed.state.mode, key).toBe('visual')
+
+      const normal = pressIn(INITIAL_VIM_STATE, key, 'none', rest)
+      expect(normal.handled, key).toBe(false)
+      expect(normal.command, key).toBeNull()
+    }
+  })
+})
+
 describe('surround', () => {
   function type(keys: string) {
     let state = INITIAL_VIM_STATE

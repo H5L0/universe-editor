@@ -394,6 +394,22 @@ export class SettingsContribution extends Disposable implements IWorkbenchContri
               'Sync the editor Vim unnamed register with the system clipboard: y/d/c write to it, p/P paste from it.',
             ),
           },
+          'vim.multiCursor.ctrlD': {
+            type: 'string',
+            default: 'scroll',
+            enum: ['scroll', 'addNext'],
+            enumItemLabels: {
+              scroll: localize('settings.vim.multiCursor.ctrlD.scroll', 'Half-page down'),
+              addNext: localize(
+                'settings.vim.multiCursor.ctrlD.addNext',
+                'Add cursor at next match',
+              ),
+            },
+            description: localize(
+              'settings.vim.multiCursor.ctrlD.description',
+              'What Ctrl+D does in an editor in Normal mode. "scroll" keeps Vim\'s half-page scroll; "addNext" selects the next occurrence instead (the `gb` key always does this). A `vim.keymap` entry on `ctrl+d` with surfaces: ["editor"] wins over both.',
+            ),
+          },
           'vim.leader': {
             type: 'string',
             default: 'space',

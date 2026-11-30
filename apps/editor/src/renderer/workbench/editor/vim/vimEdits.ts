@@ -32,6 +32,17 @@ import {
   type VimOperatorRange,
 } from './vimOperators.js'
 import { setVimRegister, type VimRegisterContent } from './vimRegisters.js'
+import {
+  caretSelection,
+  dedupePositions,
+  isNonEmptySelection,
+  multiCursorKind,
+  normalizeCharRanges,
+  rangesToSelections,
+  readSelections,
+  selectionCaret,
+  selectionRange,
+} from './vimSelections.js'
 import { findVimSurroundPair, getVimTextObject, type VimTextObjectRange } from './vimTextObjects.js'
 import type { VimInsertReplay } from './vimSession.js'
 import {
@@ -59,6 +70,8 @@ export interface VimEditsOptions {
   readonly getCursor: () => VimPosition
   /** Move the cursor and scroll it into view when it left the viewport. */
   readonly moveCursor: (position: VimPosition) => void
+  /** Place one caret per position (multi-cursor commands). */
+  readonly setCursors: (positions: readonly VimPosition[]) => void
   readonly setMode: (mode: VimMode) => void
   /** A register was written; `register` is the `"x` the user chose (null = none). Mirrors it to the clipboard. */
   readonly onRegisterWrite?: (content: VimRegisterContent, register: string | null) => void
@@ -91,6 +104,16 @@ export interface VimEdits {
     register: string | null,
     args?: VimMotionArgs,
   ): boolean
+  /** The same operator resolved independently at every live caret, in one undo step. */
+  runOperatorAtCursors(
+    operator: VimOperator,
+    motion: VimMotion,
+    count: number,
+    register: string | null,
+    args?: VimMotionArgs,
+  ): boolean
+  /** `d/c/y` over non-empty selections (or the character under each empty one). */
+  runSelectionOperator(operator: 'd' | 'c' | 'y', count: number, register: string | null): boolean
   /** Returns false when the object does not exist at the cursor (the command is a no-op). */
   runOperatorTextObject(
     operator: VimOperator,
@@ -216,8 +239,16 @@ export function textObjectOperatorRange(
 }
 
 export function createVimEdits(options: VimEditsOptions): VimEdits {
-  const { editor, getCursor, moveCursor, setMode, onRegisterWrite, closedFoldAt, createScreenOps } =
-    options
+  const {
+    editor,
+    getCursor,
+    moveCursor,
+    setCursors,
+    setMode,
+    onRegisterWrite,
+    closedFoldAt,
+    createScreenOps,
+  } = options
 
   /**
    * One edit between undo stops. `joinInsert` leaves the trailing stop open so
@@ -392,6 +423,28 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
     return linewiseOperatorRange(model, from.line, target)
   }
 
+  /** The range `operator` + `motion` resolves to at one cursor. */
+  function operatorTargetAt(
+    model: VimTextModel,
+    from: VimPosition,
+    operator: VimOperator,
+    motion: VimMotion,
+    count: number,
+    args: VimMotionArgs,
+  ): VimOperatorRange | null {
+    const vertical = resolveVerticalRange(model, from, motion, count)
+    if (vertical !== undefined) return vertical
+    return resolveOperatorRange(
+      model,
+      from,
+      motion,
+      count,
+      operator,
+      args,
+      createScreenOps?.(model),
+    )
+  }
+
   function runOperator(
     operator: VimOperator,
     motion: VimMotion,
@@ -401,13 +454,261 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
   ): boolean {
     const model = editor.getModel()
     if (model === null) return false
-    const from = getCursor()
-    const vertical = resolveVerticalRange(model, from, motion, count)
-    const target =
-      vertical !== undefined
-        ? vertical
-        : resolveOperatorRange(model, from, motion, count, operator, args, createScreenOps?.(model))
+    const target = operatorTargetAt(model, getCursor(), operator, motion, count, args)
     return applyOperator(model, operator, target, register)
+  }
+
+  function rangeKey(range: VimRange): string {
+    return `${range.startLineNumber}:${range.startColumn}:${range.endLineNumber}:${range.endColumn}`
+  }
+
+  /** Register content for an operator over several targets, in document order. */
+  function multiOperatorContent(
+    model: VimTextModel,
+    targets: readonly VimOperatorRange[],
+  ): VimRegisterContent {
+    const linewise = targets.every((target) => target.linewise && target.blocks === undefined)
+    const texts = targets.map((target) => operatorText(model, target))
+    return { text: linewise ? texts.join('') : texts.join('\n'), linewise }
+  }
+
+  /**
+   * Replace every range's text with what `enterInsert` will type. One undo group;
+   * the carets land on the range starts.
+   */
+  function deleteTargets(
+    ranges: readonly VimRange[],
+    enterInsert: boolean,
+    carets: readonly VimPosition[] = [],
+  ): boolean {
+    // Monaco validates/merges overlapping selections itself; fake editors do not.
+    const normalized = normalizeCharRanges(ranges)
+    if (normalized.length === 0 && carets.length === 0) return false
+    editor.pushUndoStop()
+    editor.setSelections(
+      [...rangesToSelections(normalized), ...carets.map((position) => caretSelection(position))],
+      'vim',
+    )
+    if (normalized.length > 0) editor.trigger('keyboard', 'deleteLeft', null)
+    if (enterInsert) setMode('insert')
+    else editor.pushUndoStop()
+    return true
+  }
+
+  function positionInRange(position: VimPosition, range: VimRange): boolean {
+    const start = { line: range.startLineNumber, column: range.startColumn }
+    const end = { line: range.endLineNumber, column: range.endColumn }
+    return comparePositions(position, start) >= 0 && comparePositions(position, end) <= 0
+  }
+
+  /**
+   * Apply `d` / `c` / `y` independently at every caret. A failed target (a
+   * vertical motion at the buffer edge, say) drops out instead of failing the
+   * whole command; the register joins the surviving texts in document order.
+   */
+  function runOperatorAtCursors(
+    operator: VimOperator,
+    motion: VimMotion,
+    count: number,
+    register: string | null,
+    args: VimMotionArgs = {},
+  ): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    // Other operators (`>`, `g~`…) have no multi-cursor semantics yet.
+    if (operator !== 'd' && operator !== 'c' && operator !== 'y') return false
+    const scoped: { readonly target: VimOperatorRange; readonly origin: VimPosition }[] = []
+    const seen = new Set<string>()
+    for (const selection of readSelections(editor)) {
+      const from = selectionCaret(selection)
+      const target = operatorTargetAt(model, from, operator, motion, count, args)
+      if (target === null) continue
+      const expanded = expandFolds(model, target)
+      const key = rangeKey(expanded.range)
+      if (seen.has(key)) continue
+      seen.add(key)
+      scoped.push({ target: expanded, origin: from })
+    }
+    if (scoped.length === 0) return false
+    // Overlapping targets must feed the register once, exactly like the delete.
+    const linewise = scoped.every(({ target }) => target.linewise && target.blocks === undefined)
+    const ranges = normalizeCharRanges(
+      scoped.flatMap(({ target }) =>
+        target.blocks === undefined ? [target.range] : target.blocks,
+      ),
+    )
+    const targets: VimOperatorRange[] = ranges.map((range) => {
+      if (!linewise) {
+        return {
+          range,
+          linewise: false,
+          startLine: range.startLineNumber,
+          endLine: range.endLineNumber,
+        }
+      }
+      // Linewise ranges include the trailing break as "next line, column 1";
+      // recover the semantic first/last line before reading the text.
+      const startLine = range.startColumn === 1 ? range.startLineNumber : range.startLineNumber + 1
+      const endLine = range.endColumn === 1 ? range.endLineNumber - 1 : range.endLineNumber
+      return { range, linewise: true, startLine, endLine: Math.max(startLine, endLine) }
+    })
+    const content = targets.length > 0 ? multiOperatorContent(model, targets) : null
+    if (operator === 'y') {
+      if (content !== null && (content.text !== '' || content.linewise)) {
+        writeRegister(content, register, 'yank')
+      }
+      setCursors(
+        scoped.map(({ target, origin }) => ({
+          line: target.startLine,
+          // Linewise yanks keep the source column, like the single-cursor path.
+          column:
+            target.linewise && target.blocks === undefined
+              ? origin.column
+              : target.range.startColumn,
+        })),
+      )
+      return true
+    }
+    if (content !== null && (content.text !== '' || content.linewise)) {
+      writeRegister(content, register, 'delete')
+    }
+    const carets = scoped
+      .filter(
+        ({ target }) =>
+          !target.linewise && target.blocks === undefined && isEmptyRange(target.range),
+      )
+      .map(({ target }) => ({
+        line: target.range.startLineNumber,
+        column: target.range.startColumn,
+      }))
+      .filter((position) => !ranges.some((range) => positionInRange(position, range)))
+    const uniqueCarets = dedupePositions(carets)
+    if (operator === 'd') {
+      if (ranges.length === 0) {
+        setCursors(
+          scoped.map(({ target }) => ({
+            line: target.range.startLineNumber,
+            column: target.range.startColumn,
+          })),
+        )
+        return true
+      }
+      return deleteTargets(ranges, false, uniqueCarets)
+    }
+    // `c`: an empty charwise target still enters Insert at its caret.
+    return deleteTargets(ranges, true, uniqueCarets)
+  }
+
+  /** `count` characters under (or, backwards, before) a caret; null past the line edge. */
+  function caretCharRange(
+    model: VimTextModel,
+    caret: VimPosition,
+    count: number,
+    backward: boolean,
+  ): VimRange | null {
+    const steps = Math.max(1, count)
+    const length = lineLength(model, caret.line)
+    if (backward) {
+      const end = caret.column - 1
+      if (end < 1) return null
+      return {
+        startLineNumber: caret.line,
+        startColumn: Math.max(1, end - steps + 1),
+        endLineNumber: caret.line,
+        endColumn: end + 1,
+      }
+    }
+    if (caret.column > length) return null
+    return {
+      startLineNumber: caret.line,
+      startColumn: caret.column,
+      endLineNumber: caret.line,
+      endColumn: Math.min(length, caret.column + steps - 1) + 1,
+    }
+  }
+
+  /**
+   * Non-empty selections are edited as they are; empty ones fall back to `count`
+   * characters at the caret (`x` / `s` / `y` semantics). Overlaps are merged.
+   */
+  function selectionTargetRanges(
+    model: VimTextModel,
+    count: number,
+    backward: boolean,
+  ): VimRange[] {
+    const ranges: VimRange[] = []
+    for (const selection of readSelections(editor)) {
+      if (isNonEmptySelection(selection)) {
+        ranges.push(selectionRange(selection))
+        continue
+      }
+      const range = caretCharRange(model, selectionCaret(selection), count, backward)
+      if (range !== null) ranges.push(range)
+    }
+    return normalizeCharRanges(ranges)
+  }
+
+  function runSelectionOperator(
+    operator: 'd' | 'c' | 'y',
+    count: number,
+    register: string | null,
+    backward = false,
+  ): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const ranges = selectionTargetRanges(model, count, backward)
+    if (ranges.length === 0) return false
+    const content: VimRegisterContent = {
+      text: ranges.map((range) => model.getValueInRange(range)).join('\n'),
+      linewise: false,
+    }
+    if (operator === 'y') {
+      writeRegister(content, register, 'yank')
+      setCursors(
+        ranges.map((range) => ({ line: range.startLineNumber, column: range.startColumn })),
+      )
+      return true
+    }
+    writeRegister(content, register, 'delete')
+    return deleteTargets(ranges, operator === 'c')
+  }
+
+  /** Delete the given character ranges in one undo step, writing one register. */
+  function deleteCharRanges(
+    model: VimTextModel,
+    ranges: readonly VimRange[],
+    register: string | null,
+    enterInsert: boolean,
+  ): boolean {
+    const normalized = normalizeCharRanges(ranges)
+    if (normalized.length === 0) return false
+    const text = normalized.map((range) => model.getValueInRange(range)).join('\n')
+    if (text !== '') writeRegister({ text, linewise: false }, register, 'delete')
+    return deleteTargets(normalized, enterInsert)
+  }
+
+  /** Rewrite every range with `fn` in one undo group, leaving one caret per range start. */
+  function transformAtRanges(
+    model: VimTextModel,
+    ranges: readonly VimRange[],
+    fn: (text: string) => string,
+  ): boolean {
+    const changes = normalizeCharRanges(ranges)
+      .map((range) => ({ range, before: model.getValueInRange(range) }))
+      .map(({ range, before }) => ({ range, before, text: fn(before) }))
+      .filter((change) => change.text !== change.before)
+      .map(({ range, text }) => ({ range, text }))
+    if (changes.length === 0) return false
+    editor.pushUndoStop()
+    editor.executeEdits('vim', changes)
+    editor.pushUndoStop()
+    setCursors(
+      changes.map((change) => ({
+        line: change.range.startLineNumber,
+        column: change.range.startColumn,
+      })),
+    )
+    return true
   }
 
   function runOperatorTextObject(
@@ -589,11 +890,69 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
     return true
   }
 
+  /** Where `i/a/I/A` puts one caret per selection, collapsing non-empty selections. */
+  function insertPositionsAt(model: VimTextModel, placement: VimInsertPlacement): VimPosition[] {
+    const positions: VimPosition[] = []
+    for (const selection of readSelections(editor)) {
+      const caret = selectionCaret(selection)
+      const range = selectionRange(selection)
+      switch (placement) {
+        case 'before':
+          positions.push(
+            isNonEmptySelection(selection)
+              ? { line: range.startLineNumber, column: range.startColumn }
+              : caret,
+          )
+          break
+        case 'after': {
+          const lineEnd = model.getLineContent(range.endLineNumber).length + 1
+          positions.push(
+            isNonEmptySelection(selection)
+              ? { line: range.endLineNumber, column: Math.min(lineEnd, range.endColumn) }
+              : { line: caret.line, column: Math.min(lineEnd, caret.column + 1) },
+          )
+          break
+        }
+        case 'line-start':
+          positions.push({
+            line: caret.line,
+            column: leadingBlankCount(model.getLineContent(caret.line)) + 1,
+          })
+          break
+        case 'first-column':
+          positions.push({ line: caret.line, column: 1 })
+          break
+        case 'line-end':
+          positions.push({
+            line: caret.line,
+            column: model.getLineContent(caret.line).length + 1,
+          })
+          break
+        case 'new-line-below':
+        case 'new-line-above':
+          break
+      }
+    }
+    return dedupePositions(positions)
+  }
+
   function enterInsert(placement: VimInsertPlacement): void {
     const model = editor.getModel()
     if (model === null) return
     // Whatever came before is its own undo step; the Insert session starts fresh.
     editor.pushUndoStop()
+    if (multiCursorKind(readSelections(editor)) !== 'none') {
+      // `o` / `O` open a line per cursor with Monaco's own command; the controller
+      // refuses them for now, so only the caret placements reach this branch.
+      const positions = insertPositionsAt(model, placement)
+      if (positions.length > 0) {
+        editor.setSelections(positions.map(caretSelection), 'vim')
+        const first = positions[0]!
+        editor.revealPositionInCenterIfOutsideViewport(toMonaco(first))
+      }
+      setMode('insert')
+      return
+    }
     const from = getCursor()
     const lineEnd = model.getLineContent(from.line).length + 1
     switch (placement) {
@@ -1029,6 +1388,8 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
     const selections = editor.getSelections() ?? []
     const first = selections[0]
     if (model === null || first === undefined) return
+    // Undo/redo restores the multi-cursor snapshot it recorded; keep it until Esc.
+    if (selections.length > 1) return
     if (selections.length === 1 && isEmptyRange(first)) return
     editor.setPosition(
       toMonaco(
@@ -1044,8 +1405,81 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
     setMode('insert')
   }
 
+  /** `x`/`X`: delete at every selection (or `count` characters at every caret). */
+  function deleteChars(count: number, backward: boolean, register: string | null): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const kind = multiCursorKind(readSelections(editor))
+    if (kind === 'selections') return runSelectionOperator('d', count, register, backward)
+    if (kind === 'carets') {
+      const ranges: VimRange[] = []
+      for (const selection of readSelections(editor)) {
+        const range = caretCharRange(model, selectionCaret(selection), count, backward)
+        if (range !== null) ranges.push(range)
+      }
+      return deleteCharRanges(model, ranges, register, false)
+    }
+    // `x` is `dl`, `X` is `dh`: same range rules as any operator.
+    return runOperator('d', backward ? 'h' : 'l', count, register)
+  }
+
+  /** `s`: replace every selection (or `count` characters at every caret) and insert. */
+  function substituteChar(count: number, register: string | null): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const kind = multiCursorKind(readSelections(editor))
+    if (kind === 'selections') return runSelectionOperator('c', count, register)
+    if (kind === 'carets') {
+      const ranges: VimRange[] = []
+      for (const selection of readSelections(editor)) {
+        const range = caretCharRange(model, selectionCaret(selection), count, false)
+        if (range !== null) ranges.push(range)
+      }
+      return deleteCharRanges(model, ranges, register, true)
+    }
+    return runOperator('c', 'l', count, register)
+  }
+
+  /** `r`: replace every character of each selection (or `count` per caret) with `char`. */
+  function replaceChars(char: string, count: number): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const kind = multiCursorKind(readSelections(editor))
+    if (kind === 'none') return replaceChar(char, count)
+    const ranges: VimRange[] = []
+    for (const selection of readSelections(editor)) {
+      if (kind === 'selections') {
+        if (isNonEmptySelection(selection)) ranges.push(selectionRange(selection))
+        continue
+      }
+      const range = caretCharRange(model, selectionCaret(selection), count, false)
+      if (range !== null) ranges.push(range)
+    }
+    return transformAtRanges(model, ranges, (text) => text.replace(/[^\r\n]/gu, char))
+  }
+
+  /** `~`: toggle the case of every selection (or `count` characters per caret). */
+  function toggleCaseAtRanges(count: number): boolean {
+    const model = editor.getModel()
+    if (model === null) return false
+    const kind = multiCursorKind(readSelections(editor))
+    if (kind === 'none') return toggleCaseAtCursor(count)
+    const ranges: VimRange[] = []
+    for (const selection of readSelections(editor)) {
+      if (kind === 'selections') {
+        if (isNonEmptySelection(selection)) ranges.push(selectionRange(selection))
+        continue
+      }
+      const range = caretCharRange(model, selectionCaret(selection), count, false)
+      if (range !== null) ranges.push(range)
+    }
+    return transformAtRanges(model, ranges, toggleCase)
+  }
+
   return {
     runOperator,
+    runOperatorAtCursors,
+    runSelectionOperator,
     runOperatorTextObject,
     runLinewise,
     surroundAdd,
@@ -1056,18 +1490,16 @@ export function createVimEdits(options: VimEditsOptions): VimEdits {
     exitInsert,
     typeText,
     replayInsert,
-    // `x` is `dl`, `X` is `dh`, `s` is `cl`: same range rules as any operator.
-    deleteChars: (count, backward, register) =>
-      runOperator('d', backward ? 'h' : 'l', count, register),
-    substituteChar: (count, register) => runOperator('c', 'l', count, register),
+    deleteChars,
+    substituteChar,
     paste,
     joinLines(count, keepSpacing) {
       // `J` joins two lines and every extra count one more, so the number of
       // joins is `count - 1` (a bare `J` still joins once).
       return joinAt(getCursor().line, Math.max(1, count - 1), keepSpacing)
     },
-    replaceChar,
-    toggleCase: toggleCaseAtCursor,
+    replaceChar: replaceChars,
+    toggleCase: toggleCaseAtRanges,
     undo() {
       editor.trigger('vim', 'undo', null)
       collapseResidualSelection()

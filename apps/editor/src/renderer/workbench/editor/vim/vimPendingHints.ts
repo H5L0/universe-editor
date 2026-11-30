@@ -57,8 +57,10 @@ function visualGItems(): readonly IVimPendingHintItem[] {
   const seen = new Set(VISUAL_G_ACTION_KEYS.keys())
   for (const [key, entry] of PREFIX_TABLES.g.entries) {
     // The Visual actions above override `J` / `u` / `U` / `~`; the remaining
-    // operators are rejected by the reducer in Visual mode.
+    // operators are rejected by the reducer in Visual mode, and `normalOnly`
+    // entries (`gb`) have no Visual meaning at all.
     if (seen.has(key) || 'operator' in entry) continue
+    if ('command' in entry && entry.normalOnly === true) continue
     items.push(prefixEntryItem(key, entry))
   }
   visualG = items

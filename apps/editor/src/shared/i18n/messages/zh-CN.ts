@@ -409,6 +409,7 @@ export const ZH_CN_MESSAGES: MessageMap = {
   'vim.keyHelp.Jump_to_the_matching_bracket_N_N_percent_into_the_file':
     '跳到匹配的括号（N%：跳到文件的 N%）',
   'vim.keyHelp.Delete': '删除',
+  'vim.keyHelp.Add_a_cursor_at_the_next_match': '在下一个匹配处添加光标',
   'vim.keyHelp.Yank_copy': '复制（yank）',
   'vim.keyHelp.Change_delete_and_enter_Insert': '修改（删除并进入插入模式）',
   'vim.keyHelp.Indent': '增加缩进',
@@ -532,6 +533,9 @@ export const ZH_CN_MESSAGES: MessageMap = {
   'vim.keyHelp.The_last_delete_within_a_single_line': '最近一次行内删除的内容',
   'vim.keyHelp.Scroll_the_window_down_by_lines': '向下滚动窗口（按行，光标保持可见）',
   'vim.keyHelp.Scroll_the_window_up_by_lines': '向上滚动窗口（按行，光标保持可见）',
+  'vim.keyHelp.Select_all_occurrences_of_the_selection': '选中当前选区的所有出现位置',
+  'vim.keyHelp.Add_a_cursor_below_or_above': '在下方 / 上方添加光标',
+  'vim.keyHelp.Collapse_multiple_cursors_to_the_primary_cursor': '将多光标收拢到主光标',
   'vim.keyHelp.Replace_the_character_under_the_cursor': '替换光标处的字符',
   'vim.keyHelp.Surround_a_motion_or_a_text_object_with_a_delimiter':
     '用包围符包裹 motion 或文本对象',
@@ -1559,6 +1563,10 @@ export const ZH_CN_MESSAGES: MessageMap = {
     '输入 leader 或编辑器内核的多键前缀（g / z / [ / ]、操作符、i/a 文本对象）后停顿片刻，在屏幕底部列出可继续输入的按键。补全弹窗可见时不显示。',
   'settings.vim.useSystemClipboard.description':
     '编辑器 Vim 的无名寄存器与系统剪贴板同步：y/d/c 写入剪贴板，p/P 从剪贴板粘贴。',
+  'settings.vim.multiCursor.ctrlD.description':
+    '编辑器 Normal 模式下 Ctrl+D 的行为。scroll 保持 Vim 的半页下滚；addNext 改为选中下一个匹配（`gb` 始终执行此操作）。`vim.keymap` 中带 surfaces: ["editor"] 的 `ctrl+d` 映射优先于两者。',
+  'settings.vim.multiCursor.ctrlD.scroll': '半页下滚',
+  'settings.vim.multiCursor.ctrlD.addNext': '在下一个匹配处添加光标',
   'settings.vim.highlightSearch.description':
     '高亮全部 Vim 搜索匹配，并在编辑时刷新。Normal 模式按 Esc 清除（等价 :nohlsearch）。大文件会限制扫描范围。',
   'settings.vim.leader.description':

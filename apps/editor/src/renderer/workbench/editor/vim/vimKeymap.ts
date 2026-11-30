@@ -33,6 +33,7 @@ import {
   type VimCommand,
   type VimFindMotion,
   type VimInsertPlacement,
+  type VimKeyContext,
   type VimKeyInput,
   type VimKeyResult,
   type VimMotion,
@@ -309,6 +310,8 @@ export type VimPrefixEntry =
       readonly description: string
       /** Meaningless after an operator (`dgJ`): cancels it instead of running. */
       readonly noOperator?: true
+      /** Normal mode only: Visual mode has its own `g` table (`gb` is not a Visual key). */
+      readonly normalOnly?: true
       /** Stable id for `vim.keymap` core remaps; only bracket-table commands carry one. */
       readonly id?: string
     }
@@ -394,6 +397,18 @@ const DEFAULT_PREFIX_TABLES: Record<VimPendingKind, VimPrefixTable> = {
       ['i', editorCommand('editor.action.goToImplementation', 'Go to implementation')],
       ['r', editorCommand('editor.action.goToReferences', 'Go to references')],
       ['R', editorCommand('editor.action.referenceSearch.trigger', 'Find references')],
+      [
+        'b',
+        {
+          command: () => ({
+            type: 'editor-command',
+            commandId: 'editor.action.addSelectionToNextFindMatch',
+          }),
+          description: 'Add a cursor at the next match',
+          noOperator: true,
+          normalOnly: true,
+        },
+      ],
       ['h', editorCommand(SHOW_HOVER_COMMAND_ID, 'Show hover')],
       [
         'J',
@@ -738,6 +753,7 @@ function resolvePrefixKey(
   }
   const entry = tables[kind].entries.get(key)
   if (entry === undefined) return unclaimedKey(state, key)
+  if (visual && 'command' in entry && entry.normalOnly === true) return unsupported(state, key)
   if ('motion' in entry) return motion(state, entry.motion)
   if ('operator' in entry) {
     if (visual) return unsupported(state, key)
@@ -973,10 +989,41 @@ function reduceVisualKey(state: VimState, key: string): VimKeyResult {
   return unclaimedKey(state, key)
 }
 
+/**
+ * Monaco's native multi-cursor chords. Visual mode swallows them: they would
+ * change the live selections while the controller still believes in the Visual
+ * range it rendered, and the next reducer step would drop that state.
+ */
+function isNativeMultiCursorChord(input: VimKeyInput): boolean {
+  if (!input.ctrl) return false
+  const key = input.key.toLowerCase()
+  if (input.alt && !input.shift && !input.meta) return key === 'arrowdown' || key === 'arrowup'
+  return input.shift && !input.alt && !input.meta && key === 'l'
+}
+
+/** `d/c/y`/`D/C/Y` with non-empty selections: apply to them now, not operator-pending. */
+function selectionOperator(state: VimState, key: string): VimCommand | null {
+  const count = Math.max(1, effectiveCount(state))
+  switch (key) {
+    case 'd':
+    case 'D':
+      return { type: 'multi-cursor-operator', operator: 'd', count }
+    case 'c':
+    case 'C':
+      return { type: 'multi-cursor-operator', operator: 'c', count }
+    case 'y':
+    case 'Y':
+      return { type: 'multi-cursor-operator', operator: 'y', count }
+    default:
+      return null
+  }
+}
+
 export function reduceVimKey(
   state: VimState,
   input: VimKeyInput,
   tables: Record<VimPendingKind, VimPrefixTable> = PREFIX_TABLES,
+  context: VimKeyContext = { multiCursor: 'none', selectionCount: 1 },
 ): VimKeyResult {
   if (state.mode === 'insert') {
     if (isEscapeStroke(input)) {
@@ -1013,6 +1060,15 @@ export function reduceVimKey(
     // Vim's Normal-mode `<Esc>` is also `:nohlsearch`. A bare Esc (nothing in
     // flight) lets the controller drop highlights, or hand focus to the tab
     // strip when there is nothing to drop; an Esc that cancels a prefix is spent.
+    // Multi-cursor comes first: collapsing is the user's way back to one caret.
+    // A single non-empty mouse selection keeps the normal idle-Esc behaviour.
+    if (
+      !hadPending &&
+      (context.multiCursor === 'carets' ||
+        (context.multiCursor === 'selections' && context.selectionCount > 1))
+    ) {
+      return emit(state, { type: 'multi-cursor-collapse' })
+    }
     return {
       state: idle(state),
       command: hadPending ? null : { type: 'search-highlight-clear' },
@@ -1022,6 +1078,8 @@ export function reduceVimKey(
   }
 
   if (MODIFIER_KEYS.has(input.key)) return ignore(state)
+
+  if (visual && isNativeMultiCursorChord(input)) return swallow(state)
 
   if (input.ctrl && !input.alt && !input.meta) {
     if (
@@ -1099,6 +1157,11 @@ export function reduceVimKey(
   if (key === '"') {
     if (state.pendingOperator !== null) return unsupported(state, key)
     return pendingResult({ ...state, pending: { kind: 'register' } })
+  }
+
+  if (!visual && state.pendingOperator === null && context.multiCursor === 'selections') {
+    const multi = selectionOperator(state, key)
+    if (multi !== null) return emit(state, multi)
   }
 
   if (visual) return reduceVisualKey(state, key)

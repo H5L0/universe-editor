@@ -37,7 +37,7 @@ import {
   type VimSurfaceKind,
   type VimSurfaceMode,
 } from '@universe-editor/workbench-ui'
-import { VIM_APP_KEYMAP } from './vimAppKeymap.js'
+import { VIM_APP_KEYMAP, VIM_CTRL_D_ADD_NEXT_ENTRY } from './vimAppKeymap.js'
 import { VIM_CORE_KEYMAP_ENTRIES } from './vimCoreKeymap.js'
 import { VIM_SURFACE_KEYMAPS } from './vimSurfaceKeymaps.js'
 import {
@@ -187,6 +187,7 @@ export const VIM_SERVICE_CONFIG_KEYS = [
   'vim.passThroughUnmappedKeys',
   'vim.whichKey',
   'vim.keymap',
+  'vim.multiCursor.ctrlD',
   'vim.surfaces.lists',
   'vim.surfaces.menus',
   'vim.surfaces.overlays',
@@ -236,6 +237,8 @@ const BUILT_IN_ENTRIES: readonly IVimKeymapEntry[] = [
   ...VIM_APP_KEYMAP,
   ...VIM_SURFACE_KEYMAPS,
   ...VIM_CORE_KEYMAP_ENTRIES,
+  // Opt-in only, but users must still be able to override or unbind it by id.
+  VIM_CTRL_D_ADD_NEXT_ENTRY,
 ]
 const BASE_ENTRIES: readonly IVimKeymapEntry[] = [
   ...VIM_DEFAULT_KEYMAP,
@@ -304,6 +307,7 @@ export class VimModeService extends Disposable implements IVimModeService {
   private _reservedKeys: readonly string[] = DEFAULT_RESERVED_KEYS
   private _passThroughUnmappedKeys = false
   private _whichKeyEnabled = true
+  private _multiCursorCtrlD: 'scroll' | 'addNext' = 'scroll'
   private _userKeymap: readonly IVimUserKeymapItem[] = []
   private _userKeymapIssues: readonly string[] = []
   private readonly _warnedIssues = new Set<string>()
@@ -517,6 +521,28 @@ export class VimModeService extends Disposable implements IVimModeService {
     this._onDidChangeWhichKey.fire(state)
   }
 
+  /**
+   * Editor-only keys generated from settings. `Ctrl+D` stays Vim's half-page
+   * scroll unless the user opts in; a user mapping on the same stroke still wins.
+   */
+  private baseEntriesFor(kind: VimSurfaceKind): readonly IVimKeymapEntry[] {
+    if (kind !== 'editor' || this._multiCursorCtrlD !== 'addNext') return BASE_ENTRIES
+    return [...BASE_ENTRIES, VIM_CTRL_D_ADD_NEXT_ENTRY]
+  }
+
+  /** Drop the opt-in when the merged table has another command on `ctrl+d`. */
+  private respectUserCtrlD(
+    kind: VimSurfaceKind,
+    entries: readonly IVimKeymapEntry[],
+  ): readonly IVimKeymapEntry[] {
+    if (kind !== 'editor' || this._multiCursorCtrlD !== 'addNext') return entries
+    const shadowed = entries.some(
+      (entry) => entry.id !== VIM_CTRL_D_ADD_NEXT_ENTRY.id && entry.keys[0] === 'ctrl+d',
+    )
+    if (!shadowed) return entries
+    return entries.filter((entry) => entry.id !== VIM_CTRL_D_ADD_NEXT_ENTRY.id)
+  }
+
   getEffectiveKeymap(
     kind: VimSurfaceKind,
     surfaceKeymap?: readonly IVimKeymapEntry[],
@@ -525,26 +551,32 @@ export class VimModeService extends Disposable implements IVimModeService {
     if (surfaceKeymap === undefined || surfaceKeymap.length === 0) {
       const cached = this._keymapCache.get(key)
       if (cached !== undefined) return cached
-      const merged = mergeVimKeymap(
+      const merged = this.respectUserCtrlD(
         kind,
-        BASE_ENTRIES,
-        [],
-        this._userKeymap,
-        this._leader,
-        VIM_SURFACE_KEYMAPS,
+        mergeVimKeymap(
+          kind,
+          this.baseEntriesFor(kind),
+          [],
+          this._userKeymap,
+          this._leader,
+          VIM_SURFACE_KEYMAPS,
+        ),
       )
       this._keymapCache.set(key, merged)
       return merged
     }
     const cached = this._surfaceKeymapCache.get(surfaceKeymap)
     if (cached !== undefined && cached.key === key) return cached.merged
-    const merged = mergeVimKeymap(
+    const merged = this.respectUserCtrlD(
       kind,
-      BASE_ENTRIES,
-      surfaceKeymap,
-      this._userKeymap,
-      this._leader,
-      VIM_SURFACE_KEYMAPS,
+      mergeVimKeymap(
+        kind,
+        this.baseEntriesFor(kind),
+        surfaceKeymap,
+        this._userKeymap,
+        this._leader,
+        VIM_SURFACE_KEYMAPS,
+      ),
     )
     this._surfaceKeymapCache.set(surfaceKeymap, { key, merged })
     return merged
@@ -601,6 +633,8 @@ export class VimModeService extends Disposable implements IVimModeService {
     ).map((token) => normalizeReservedToken(replaceLeader([token], this._leader)[0]!))
     this._passThroughUnmappedKeys = config.get<boolean>('vim.passThroughUnmappedKeys') === true
     this._whichKeyEnabled = config.get<boolean>('vim.whichKey') !== false
+    this._multiCursorCtrlD =
+      config.get<unknown>('vim.multiCursor.ctrlD') === 'addNext' ? 'addNext' : 'scroll'
     if (!this._whichKeyEnabled) this.setWhichKey(undefined)
     const parsed = parseUserKeymap(
       config.get<unknown>('vim.keymap'),
