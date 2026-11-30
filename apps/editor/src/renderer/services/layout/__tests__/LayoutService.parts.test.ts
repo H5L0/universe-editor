@@ -8,6 +8,7 @@ import {
   type IFocusableRegistry,
   type IPart,
   type IStorageService,
+  type IViewDescriptor,
   type IViewDescriptorService,
   type IViewsService,
   type IWorkspaceService,
@@ -54,10 +55,14 @@ function makeViewContainerMemory(): IViewContainerMemoryService {
   return new ViewContainerMemoryService()
 }
 
-/** Only the two reads focusView makes; `collapsed` seeds the initial state. */
-function makeViewDescriptors(collapsed = false): IViewDescriptorService {
+/** The reads focusView/focusPart make; `collapsed` seeds per-view state. */
+function makeViewDescriptors(
+  collapsed = false,
+  views: readonly IViewDescriptor[] = [],
+): IViewDescriptorService {
   return {
     _serviceBrand: undefined,
+    getViewsByContainer: vi.fn(() => views),
     getViewState: vi.fn(() => ({ collapsed })),
     setViewCollapsed: vi.fn(),
   } as unknown as IViewDescriptorService
@@ -97,7 +102,7 @@ function newSvc(storage: IStorageService = makeStorage()): LayoutService {
   )
 }
 
-function makePart(id: PartId): IPart {
+function makePart(id: PartId, focus: () => void = () => {}): IPart {
   return {
     id,
     role: 'region',
@@ -112,7 +117,7 @@ function makePart(id: PartId): IPart {
     whenMounted: () => Promise.resolve(),
     hasPendingFocus: () => false,
     getContainer: () => undefined,
-    focus: () => {},
+    focus,
     dispose: () => {},
   }
 }
@@ -449,5 +454,182 @@ describe('LayoutService — focus routing', () => {
 
     await expect(svc.focusView(VIEW_ID, { timeoutMs: 50 })).resolves.toBe(false)
     registered.dispose()
+  })
+
+  // Regression: the first focusPart into a never-focused container used to
+  // focus only the <aside tabIndex=-1> shell, so the view's tree never got a
+  // focusin (data-focused=false, focusedView unset). Vim <leader>w l into an
+  // untouched Outline hit exactly this.
+  it('focuses the active container first view when the part has no remembered view', async () => {
+    const registered = registerProbeView()
+    try {
+      const win = new Window()
+      const doc = win.document
+      const element = doc.createElement('button')
+      doc.body.appendChild(element)
+      const views = makeProbeViews()
+      const viewDescriptors = makeViewDescriptors(false, [{ id: VIEW_ID } as IViewDescriptor])
+      const svc = newFocusSvc(
+        makeRegistryFor(element),
+        viewDescriptors,
+        undefined,
+        undefined,
+        undefined,
+        views,
+      )
+
+      await expect(
+        svc.focusPart(PartId.SideBar, { source: 'command', timeoutMs: 50 }),
+      ).resolves.toBe(true)
+
+      expect(doc.activeElement).toBe(element)
+      expect(views.openViewContainer).toHaveBeenCalledWith(CONTAINER_ID)
+    } finally {
+      registered.dispose()
+    }
+  })
+
+  it('keeps using the remembered view when it is still visible', async () => {
+    const registered = registerProbeView()
+    const secondId = 'workbench.view.focusProbe.second'
+    const second = ViewRegistry.registerView({
+      id: secondId,
+      name: 'Focus Probe Second',
+      containerId: CONTAINER_ID,
+      componentKey: 'focusProbe.second',
+      order: 2,
+    })
+    try {
+      const win = new Window()
+      const doc = win.document
+      const firstElement = doc.createElement('button')
+      doc.body.appendChild(firstElement)
+      const secondElement = doc.createElement('button')
+      doc.body.appendChild(secondElement)
+      const firstFocus = vi.spyOn(firstElement, 'focus')
+      const secondFocus = vi.spyOn(secondElement, 'focus')
+
+      const memory = new ViewContainerMemoryService()
+      memory.setLastFocusedView(CONTAINER_ID, secondId)
+      const registry = {
+        _serviceBrand: undefined,
+        register: vi.fn(() => ({ dispose() {} })),
+        get: vi.fn((id: string) =>
+          id === secondId ? () => secondElement : id === VIEW_ID ? () => firstElement : undefined,
+        ),
+        onDidChange: Event.None,
+      } as unknown as IFocusableRegistry
+      const viewDescriptors = makeViewDescriptors(false, [
+        { id: VIEW_ID } as IViewDescriptor,
+        { id: secondId } as IViewDescriptor,
+      ])
+      const svc = newFocusSvc(registry, viewDescriptors, memory)
+
+      await expect(
+        svc.focusPart(PartId.SideBar, { source: 'command', timeoutMs: 50 }),
+      ).resolves.toBe(true)
+
+      expect(secondFocus).toHaveBeenCalled()
+      expect(firstFocus).not.toHaveBeenCalled()
+    } finally {
+      second.dispose()
+      registered.dispose()
+    }
+  })
+
+  it('skips a stale remembered view and focuses the first visible one', async () => {
+    const registered = registerProbeView()
+    try {
+      const win = new Window()
+      const doc = win.document
+      const element = doc.createElement('button')
+      doc.body.appendChild(element)
+      const memory = new ViewContainerMemoryService()
+      memory.setLastFocusedView(CONTAINER_ID, 'workbench.view.focusProbe.missing')
+      const views = makeProbeViews()
+      const viewDescriptors = makeViewDescriptors(false, [{ id: VIEW_ID } as IViewDescriptor])
+      const svc = newFocusSvc(
+        makeRegistryFor(element),
+        viewDescriptors,
+        memory,
+        undefined,
+        undefined,
+        views,
+      )
+
+      await expect(
+        svc.focusPart(PartId.SideBar, { source: 'command', timeoutMs: 50 }),
+      ).resolves.toBe(true)
+
+      expect(doc.activeElement).toBe(element)
+      expect(views.openViewContainer).toHaveBeenCalledTimes(1)
+      expect(views.openViewContainer).toHaveBeenCalledWith(CONTAINER_ID)
+    } finally {
+      registered.dispose()
+    }
+  })
+
+  it('falls back to part focus when every view is collapsed', async () => {
+    const registered = registerProbeView()
+    try {
+      const registry = makeRegistryFor(undefined)
+      const views = makeProbeViews()
+      const viewDescriptors = makeViewDescriptors(true, [{ id: VIEW_ID } as IViewDescriptor])
+      const svc = newFocusSvc(registry, viewDescriptors, undefined, undefined, undefined, views)
+
+      await expect(
+        svc.focusPart(PartId.SideBar, { source: 'command', timeoutMs: 50 }),
+      ).resolves.toBe(true)
+
+      expect(views.openViewContainer).not.toHaveBeenCalled()
+      expect(registry.get).not.toHaveBeenCalled()
+    } finally {
+      registered.dispose()
+    }
+  })
+
+  it('does not query views for parts without a view container', async () => {
+    const viewDescriptors = makeViewDescriptors()
+    const svc = newFocusSvc(makeRegistryFor(undefined), viewDescriptors)
+    svc.registerPart(makePart(PartId.ActivityBar))
+
+    await expect(
+      svc.focusPart(PartId.ActivityBar, { source: 'command', timeoutMs: 50 }),
+    ).resolves.toBe(true)
+
+    expect(viewDescriptors.getViewsByContainer).not.toHaveBeenCalled()
+  })
+
+  it('does not switch containers when the only view was moved away at runtime', async () => {
+    const registered = registerProbeView()
+    const movedContainerId = 'workbench.view.focusProbe.moved'
+    const movedContainer = ViewContainerRegistry.registerViewContainer({
+      id: movedContainerId,
+      label: 'Moved Probe',
+      icon: 'window',
+      order: 100,
+      location: ViewContainerLocation.SideBar,
+    })
+    try {
+      const views = makeProbeViews(movedContainerId)
+      const viewDescriptors = makeViewDescriptors(false, [{ id: VIEW_ID } as IViewDescriptor])
+      const svc = newFocusSvc(
+        makeRegistryFor(undefined),
+        viewDescriptors,
+        undefined,
+        undefined,
+        undefined,
+        views,
+      )
+
+      await expect(
+        svc.focusPart(PartId.SideBar, { source: 'command', timeoutMs: 50 }),
+      ).resolves.toBe(true)
+
+      expect(views.openViewContainer).not.toHaveBeenCalled()
+    } finally {
+      movedContainer.dispose()
+      registered.dispose()
+    }
   })
 })

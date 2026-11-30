@@ -343,6 +343,10 @@ export class LayoutService extends Disposable implements ILayoutService {
    * already owns the view-level focusing, so re-delegating to the part's
    * remembered view would recurse forever whenever the remembered view *is*
    * the one being focused (i.e. any view the user has focused before).
+   *
+   * A part that hosts views must hand focus to one of them; focusing only the
+   * part root (`<aside tabIndex=-1>`) leaves the view without a focusin, so
+   * `data-focused`, `focusedView` and the last-focused memory never update.
    */
   private async _focusPart(
     id: PartId,
@@ -353,12 +357,8 @@ export class LayoutService extends Disposable implements ILayoutService {
     if (!part) return false
     if (!this.getVisible(id)) this.setVisible(id, true)
 
-    // 只有 focusPart 自己作为入口时才委派给该 Part 上次记住的视图；调用方显式
-    // 指定 skipViewId 时再委派会先打开并聚焦另一个视图容器。
-    const lastViewId = skipViewId === undefined ? this._lastFocusedViewForPart(id) : undefined
-    if (lastViewId) {
-      const ok = await this.focusView(lastViewId, opts)
-      if (ok) return true
+    if (skipViewId === undefined && (await this._focusPartView(id, opts))) {
+      return true
     }
 
     try {
@@ -368,6 +368,46 @@ export class LayoutService extends Disposable implements ILayoutService {
     }
     part.focus()
     return true
+  }
+
+  /**
+   * Delegate to a view inside the part's active container: the remembered one
+   * first, then — on explicit command/user focus — its first expanded view.
+   */
+  private async _focusPartView(id: PartId, opts: IFocusPartOptions): Promise<boolean> {
+    const views = this._delegableViews(id)
+    if (views === undefined || views.length === 0) return false
+
+    const lastViewId = this._lastFocusedViewForPart(id)
+    if (lastViewId !== undefined && views.some((v) => v.id === lastViewId)) {
+      return this.focusView(lastViewId, opts)
+    }
+
+    // Startup restore must not move focus or expand a view on the user's behalf.
+    if (!LayoutService._requestedFocus(opts)) return false
+    const candidate = views.find((v) => this._viewDescriptors.getViewState(v.id).collapsed !== true)
+    return candidate !== undefined ? this.focusView(candidate.id, opts) : false
+  }
+
+  /**
+   * Views focusView() can safely open, in display order and already `when`-filtered.
+   *
+   * focusView() resolves containers and locations through the static registries,
+   * so a view or container moved at runtime would make it re-open the default
+   * container (a visible layout switch, persisted by openViewContainer). Only
+   * delegate when the static home still matches what is on screen.
+   */
+  private _delegableViews(id: PartId): readonly IViewDescriptor[] | undefined {
+    const location = LayoutService._locationForPartId(id)
+    if (location === undefined) return undefined
+    const containerId = this._viewsService.getActiveViewContainerId(location)
+    if (!containerId) return undefined
+    if (ViewContainerRegistry.getViewContainer(containerId)?.location !== location) {
+      return undefined
+    }
+    return this._viewDescriptors
+      .getViewsByContainer(containerId)
+      .filter((v) => ViewRegistry.getView(v.id)?.containerId === containerId)
   }
 
   private _lastFocusedViewForPart(id: PartId): string | undefined {

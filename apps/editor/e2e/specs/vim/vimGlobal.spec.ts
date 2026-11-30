@@ -16,6 +16,7 @@ import { test, expect } from '../../fixtures/sharedApp.js'
 import { mkTempDir } from '@universe-editor/e2e-harness'
 import {
   focusExplorerTree,
+  openTextEditor,
   selectedTreeRow,
   setVimEnabled,
   statusIcon,
@@ -324,5 +325,50 @@ test.describe('@p0 vim global', () => {
     await expect
       .poll(() => page.evaluate(() => window.__E2E__!.getActiveEditorText()))
       .toBe(`j${BODY}`)
+  })
+})
+
+// Regression: the first `<leader>w l` into a never-focused SecondarySideBar
+// used to focus only the part shell (<aside tabIndex=-1>), leaving focusedView
+// unset and the view's tree without a focusin. Clicking the view once wrote the
+// remembered view and masked the bug, so this test reveals the sidebar through
+// the layout command and never touches it before the chord.
+test.describe('@regression vim focus into secondary sidebar', () => {
+  test('first <leader>w l into an untouched secondary sidebar focuses its view', async ({
+    page,
+    workbench,
+  }) => {
+    test.slow()
+    await workbench.waitForRestored()
+    await workbench.waitForBootstrapFocusSettled()
+    await setVimEnabled(page, true)
+    await openTextEditor(page, workbench, BODY)
+    await expect.poll(() => workbench.getContextKey<string>('vimSurface')).toBe('editor')
+
+    // Reveal without focusing. Whichever container the layout seeded as active
+    // is the target: the regression is that focus stopped at the part shell.
+    await workbench.runCommand('workbench.action.toggleSecondarySidebarVisibility')
+    await expect.poll(() => workbench.getContextKey<boolean>('secondarySideBarVisible')).toBe(true)
+    const containerId = await page.evaluate(() => window.__E2E__!.getActiveViewContainerId(1))
+    if (!containerId) throw new Error('secondary side bar has no active view container')
+    const viewIds = await page.evaluate(
+      (id) => window.__E2E__!.getViewIdsByContainer(id),
+      containerId,
+    )
+    expect(viewIds.length).toBeGreaterThan(0)
+
+    await page.keyboard.press('Space')
+    await page.keyboard.press('w')
+    await page.keyboard.press('l')
+
+    // Focus must land inside one of the container's views, not on the part
+    // shell (which has no data-view-id, so focusedView stays unset).
+    await expect
+      .poll(async () => {
+        const focused = await workbench.getContextKey<string>('focusedView')
+        return focused !== undefined && viewIds.includes(focused)
+      })
+      .toBe(true)
+    await expect.poll(() => workbench.getContextKey<boolean>('secondarySideBarFocus')).toBe(true)
   })
 })
